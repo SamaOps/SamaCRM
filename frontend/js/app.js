@@ -813,224 +813,179 @@ const App = {
     `;
   },
 
-  // Outreach Analytics Hub Filter
-  outreachFilterPeriod: '7days',
-  outreachFilterChannel: 'all',
-  outreachFilterMember: 'everyone',
+  // Bigin Reports State & Selector
+  biginReportPipeline: 'corporate',
 
-  setOutreachFilter(type, value) {
-    if (type === 'period') {
-      this.outreachFilterPeriod = value;
-      document.querySelectorAll('.outreach-filter-period').forEach(btn => {
-        if (btn.getAttribute('onclick').includes(`'${value}'`)) {
-          btn.className = 'outreach-filter-period px-3 py-1 rounded-full text-xs font-semibold bg-teal-800 text-white shadow-xs transition';
-        } else {
-          btn.className = 'outreach-filter-period px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-        }
-      });
-    } else if (type === 'channel') {
-      this.outreachFilterChannel = value;
-      document.querySelectorAll('.outreach-filter-channel').forEach(btn => {
-        if (btn.getAttribute('onclick').includes(`'${value}'`)) {
-          btn.className = 'outreach-filter-channel px-3 py-1 rounded-full text-xs font-semibold bg-teal-800 text-white shadow-xs transition';
-        } else {
-          btn.className = 'outreach-filter-channel px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-        }
-      });
-    } else if (type === 'member') {
-      this.outreachFilterMember = value;
-    }
-    this.renderReports();
+  async setBiginPipeline(pipeId) {
+    this.biginReportPipeline = pipeId;
+    ['corporate', 'ngo', 'grants'].forEach(p => {
+      const btn = document.getElementById(`bigin-pipe-${p}`);
+      if (!btn) return;
+      if (p === pipeId) {
+        btn.className = 'px-3 py-1 rounded-md font-semibold text-teal-800 bg-teal-50 transition';
+      } else {
+        btn.className = 'px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
+      }
+    });
+    await this.renderReports();
   },
 
-  // Reports (Sama Outreach Hub)
+  // Reports (Zoho Bigin CRM Reports & Overview)
   async renderReports() {
     try {
-      const data = await API.getOutreachHub(this.outreachFilterPeriod, this.outreachFilterChannel, this.outreachFilterMember);
+      const data = await API.getBiginReports(this.biginReportPipeline);
 
-      // Date range label update
-      const dateLabel = document.getElementById('hub-date-range-label');
-      if (dateLabel) {
-        if (this.outreachFilterPeriod === 'today') dateLabel.textContent = 'Today · 27 Nov 2026';
-        else if (this.outreachFilterPeriod === '14days') dateLabel.textContent = 'Last 14 days · 14 Nov – 27 Nov 2026';
-        else if (this.outreachFilterPeriod === '30days') dateLabel.textContent = 'Last 30 days · 29 Oct – 27 Nov 2026';
-        else if (this.outreachFilterPeriod === 'cycle') dateLabel.textContent = 'Current Sprint Cycle · 07 Nov – 27 Nov 2026';
-        else dateLabel.textContent = 'Last 7 days incl. today · 21 Nov – 27 Nov 2026';
+      // 1. Core KPIs
+      const totEl = document.getElementById('bigin-kpi-total');
+      if (totEl) totEl.textContent = data.kpis.total_initiatives;
+      const actSub = document.getElementById('bigin-kpi-active-sub');
+      if (actSub) actSub.textContent = `${data.kpis.active_initiatives} Active`;
+
+      const wonEl = document.getElementById('bigin-kpi-won');
+      if (wonEl) wonEl.textContent = data.kpis.secured_partnerships;
+      const sucSub = document.getElementById('bigin-kpi-success-sub');
+      if (sucSub) sucSub.textContent = `${data.kpis.partnership_success_rate}%`;
+
+      const ctEl = document.getElementById('bigin-kpi-contacts');
+      if (ctEl) ctEl.textContent = data.kpis.total_contacts;
+      const orgSub = document.getElementById('bigin-kpi-orgs-sub');
+      if (orgSub) orgSub.textContent = `${data.kpis.total_organizations} Orgs`;
+
+      const tchEl = document.getElementById('bigin-kpi-touches');
+      if (tchEl) tchEl.textContent = data.kpis.total_touchpoints;
+      const tskSub = document.getElementById('bigin-kpi-tasks-sub');
+      if (tskSub) tskSub.textContent = `${data.kpis.pending_tasks} Pending`;
+
+      // 2. Funnel Label
+      const funnelLabel = document.getElementById('bigin-funnel-pipe-label');
+      if (funnelLabel) {
+        if (this.biginReportPipeline === 'corporate') funnelLabel.textContent = 'Corporate Outreach';
+        else if (this.biginReportPipeline === 'ngo') funnelLabel.textContent = 'NGO Partners';
+        else if (this.biginReportPipeline === 'grants') funnelLabel.textContent = 'Grants & Fellowship';
       }
 
-      // 1. Hero KPI Cards
-      const sentEl = document.getElementById('hub-kpi-sent');
-      if (sentEl) sentEl.textContent = data.kpis.messages_sent.toLocaleString();
-      const repEl = document.getElementById('hub-kpi-replies');
-      if (repEl) repEl.textContent = data.kpis.replies.toLocaleString();
-      const posEl = document.getElementById('hub-kpi-positive');
-      if (posEl) posEl.textContent = data.kpis.positive_replies.toLocaleString();
-      const meetEl = document.getElementById('hub-kpi-meetings');
-      if (meetEl) meetEl.textContent = data.kpis.meetings_booked.toLocaleString();
-
-      // 2. Secondary Rates
-      const rRep = document.getElementById('hub-rate-reply');
-      if (rRep) rRep.textContent = `${data.rates.reply_rate}%`;
-      const rPos = document.getElementById('hub-rate-positive');
-      if (rPos) rPos.textContent = `${data.rates.positive_rate}%`;
-      const rMeet = document.getElementById('hub-rate-meeting');
-      if (rMeet) rMeet.textContent = `${data.rates.meeting_rate}%`;
-      const rPros = document.getElementById('hub-rate-prospects');
-      if (rPros) rPros.textContent = data.rates.prospects_contacted.toLocaleString();
-      const rFoll = document.getElementById('hub-rate-followups');
-      if (rFoll) rFoll.textContent = data.rates.follow_ups.toLocaleString();
-      const rMsgPros = document.getElementById('hub-rate-per-prospect');
-      if (rMsgPros) rMsgPros.textContent = data.rates.messages_per_prospect;
-
-      // 3. Funnel
-      const funnelContainer = document.getElementById('hub-funnel-container');
-      if (funnelContainer) {
-        funnelContainer.innerHTML = data.funnel.map(f => `
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold text-slate-800">${f.step}</span>
-              <span class="font-extrabold text-slate-900">${f.count}</span>
+      // 3. Stage Funnel Bars
+      const stagesContainer = document.getElementById('bigin-stages-funnel');
+      if (stagesContainer) {
+        const totalInPipe = data.stages.reduce((acc, s) => acc + s.count, 0) || 1;
+        stagesContainer.innerHTML = data.stages.map(s => {
+          const pct = Math.round((s.count / totalInPipe) * 100);
+          return `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-800 flex items-center space-x-2">
+                  <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${s.color};"></span>
+                  <span>${s.name}</span>
+                </span>
+                <span class="font-bold text-slate-900">${s.count} (${s.probability}%)</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div class="h-2.5 rounded-full transition-all duration-500" style="width: ${Math.max(pct, s.count > 0 ? 12 : 0)}%; background-color: ${s.color};"></div>
+              </div>
             </div>
-            <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-              <div class="h-3 rounded-full transition-all duration-500" style="width: ${Math.max(f.pct_starting, 3)}%; background-color: ${f.color || '#10b981'};"></div>
-            </div>
-            <div class="text-[11px] text-slate-400 font-medium">${f.detail}</div>
-          </div>
+          `;
+        }).join('');
+      }
+
+      // 4. Team Leaderboard & Accountability Table
+      const teamTbody = document.getElementById('bigin-team-tbody');
+      if (teamTbody) {
+        teamTbody.innerHTML = data.team_breakdown.map(u => `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-2.5 px-3">
+              <div class="font-bold text-slate-900">${u.name}</div>
+            </td>
+            <td class="py-2.5 px-3 text-slate-500 font-medium">${u.role}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${u.initiatives}</td>
+            <td class="py-2.5 px-3 font-bold text-emerald-700">${u.secured}</td>
+            <td class="py-2.5 px-3 text-slate-600 font-medium">${u.tasks}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-800">${u.win_rate}%</td>
+          </tr>
         `).join('');
       }
 
-      // 4. Daily Activity Chart
-      const dailyChart = document.getElementById('hub-daily-chart');
-      if (dailyChart) {
-        dailyChart.innerHTML = data.daily_activity.map(d => {
-          if (d.off) {
+      // 5. Channel Distribution
+      const chContainer = document.getElementById('bigin-channels-container');
+      if (chContainer) {
+        const totalTouches = data.channels.reduce((acc, c) => acc + c.count, 0) || 1;
+        if (data.channels.length === 0) {
+          chContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No communication touchpoints logged yet.</div>`;
+        } else {
+          chContainer.innerHTML = data.channels.map(c => {
+            const pct = Math.round((c.count / totalTouches) * 100);
             return `
-              <div class="flex-1 flex flex-col items-center justify-end h-full px-1">
-                <div class="w-full h-36 bg-slate-100/80 rounded-xl flex items-center justify-center border border-dashed border-slate-200">
-                  <span class="text-[10px] text-slate-400 font-medium rotate-[-90deg]">Off</span>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-slate-700">${c.channel}</span>
+                  <span class="font-bold text-slate-900">${c.count} (${pct}%)</span>
                 </div>
-                <div class="text-[11px] text-slate-400 mt-2 font-medium">${d.day}</div>
+                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                  <div class="h-2 rounded-full bg-teal-700 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
+                </div>
               </div>
             `;
-          }
-          const maxSent = 200;
-          const sentHeight = Math.min(100, Math.round((d.sent / maxSent) * 100));
-          const repHeight = Math.min(80, Math.round((d.replies / 25) * 80));
-          return `
-            <div class="flex-1 flex flex-col items-center justify-end h-full px-1 group relative">
-              ${d.meetings > 0 ? `
-                <div class="mb-1 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold shadow-xs">
-                  ${d.meetings}
+          }).join('');
+        }
+      }
+
+      // 6. Lead Sources Distribution
+      const srcContainer = document.getElementById('bigin-sources-container');
+      if (srcContainer) {
+        const totalSources = data.sources.reduce((acc, s) => acc + s.count, 0) || 1;
+        if (data.sources.length === 0) {
+          srcContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No contact sources identified.</div>`;
+        } else {
+          srcContainer.innerHTML = data.sources.map(s => {
+            const pct = Math.round((s.count / totalSources) * 100);
+            return `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-slate-700">${s.source || 'Direct Outreach'}</span>
+                  <span class="font-bold text-slate-900">${s.count} (${pct}%)</span>
                 </div>
-              ` : ''}
-              <div class="w-full flex items-end justify-center space-x-1 h-36">
-                <div class="w-5 bg-blue-500 rounded-t-lg transition-all" style="height: ${sentHeight}%;" title="Sent: ${d.sent}"></div>
-                <div class="w-3 bg-amber-500 rounded-t-lg transition-all" style="height: ${repHeight}%;" title="Replies: ${d.replies}"></div>
+                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                  <div class="h-2 rounded-full bg-blue-600 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
+                </div>
               </div>
-              <div class="text-[11px] text-slate-600 mt-2 font-bold">${d.day}</div>
-            </div>
-          `;
-        }).join('');
+            `;
+          }).join('');
+        }
       }
 
-      // 5. Team Leaderboard
-      const leaderboardTbody = document.getElementById('hub-leaderboard-tbody');
-      if (leaderboardTbody) {
-        leaderboardTbody.innerHTML = data.leaderboard.map(u => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-3 px-3">
-              <div class="flex items-center space-x-2">
-                <span class="font-bold text-slate-900">${u.name}</span>
-                ${u.tag ? `<span class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-1.5 py-0.2 rounded">${u.tag}</span>` : ''}
-              </div>
-              <div class="text-[10px] text-slate-400 mt-0.5">${u.dept}</div>
-            </td>
-            <td class="py-3 px-3 text-slate-600 font-medium">${u.slots}</td>
-            <td class="py-3 px-3 text-slate-600 font-medium">${u.prospects}</td>
-            <td class="py-3 px-3 text-slate-800 font-bold">${u.sent}</td>
-            <td class="py-3 px-3 text-slate-800 font-bold">${u.replies}</td>
-            <td class="py-3 px-3 text-slate-700 font-medium">${u.positive}</td>
-            <td class="py-3 px-3 font-extrabold text-teal-800 bg-teal-50/50">${u.meetings}</td>
-            <td class="py-3 px-3 text-slate-600 font-medium">${u.followups}</td>
-            <td class="py-3 px-3 font-semibold text-slate-800">${u.reply_rate}%</td>
-            <td class="py-3 px-3 font-semibold text-slate-800">${u.meeting_rate}%</td>
-          </tr>
-        `).join('');
-      }
+      // 7. Comprehensive Detailed Records Table
+      const dealsTbody = document.getElementById('bigin-deals-report-tbody');
+      const badge = document.getElementById('bigin-total-deals-badge');
+      if (badge) badge.textContent = `${data.deals.length} Initiatives`;
 
-      // 6. Channel Performance
-      const channelsTbody = document.getElementById('hub-channels-tbody');
-      if (channelsTbody) {
-        channelsTbody.innerHTML = data.channel_performance.map(c => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-2.5 px-3 font-bold text-slate-900">${c.channel}</td>
-            <td class="py-2.5 px-3 text-slate-700">${c.sent}</td>
-            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.reply_rate}%</td>
-            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.positive_rate}%</td>
-            <td class="py-2.5 px-3 font-bold text-teal-800">${c.meetings}</td>
-            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.meeting_rate}%</td>
-          </tr>
-        `).join('');
-      }
-
-      // 7. Best Time Heatmap
-      const heatmapContainer = document.getElementById('hub-timing-heatmap');
-      if (heatmapContainer) {
-        heatmapContainer.innerHTML = data.best_time_slots.map(s => {
-          let bgClass = 'bg-slate-50 border-slate-200 text-slate-700';
-          if (s.level === 1) bgClass = 'bg-emerald-50/70 border-emerald-200 text-emerald-900';
-          else if (s.level === 2) bgClass = 'bg-emerald-100 border-emerald-300 text-emerald-900 font-semibold';
-          else if (s.level === 3) bgClass = 'bg-emerald-500 border-emerald-600 text-white font-bold';
-          else if (s.level === 4) bgClass = 'bg-teal-900 border-teal-950 text-white font-extrabold shadow-sm';
-
-          return `
-            <div class="p-3 rounded-xl border ${bgClass} transition flex flex-col justify-between">
-              <div class="text-[10px] ${s.level >= 3 ? 'text-white/80' : 'text-slate-500'} font-medium truncate">${s.slot}</div>
-              <div class="text-lg font-bold mt-2">${s.rate}</div>
-              <div class="text-[10px] ${s.level >= 3 ? 'text-white/70' : 'text-slate-400'} mt-0.5">${s.stat}</div>
-            </div>
-          `;
-        }).join('');
-      }
-
-      // 8. Campaigns Table
-      const campaignsTbody = document.getElementById('hub-campaigns-tbody');
-      if (campaignsTbody) {
-        campaignsTbody.innerHTML = data.campaigns.map(c => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-2.5 px-3 font-bold text-slate-900">${c.campaign}</td>
-            <td class="py-2.5 px-3 text-slate-600">${c.people}</td>
-            <td class="py-2.5 px-3 text-slate-800 font-semibold">${c.sent}</td>
-            <td class="py-2.5 px-3 text-slate-800">${c.replies}</td>
-            <td class="py-2.5 px-3 font-bold text-teal-800">${c.meetings}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-900">${c.reply_rate}%</td>
-          </tr>
-        `).join('');
-      }
-
-      // 9. Blockers Container
-      const blockersContainer = document.getElementById('hub-blockers-container');
-      if (blockersContainer) {
-        blockersContainer.innerHTML = data.blockers.map(b => `
-          <div class="p-3 rounded-xl bg-amber-50/60 border-l-4 border-l-amber-500 border border-slate-200">
-            <div class="font-bold text-xs text-slate-900">${b.type}</div>
-            <div class="text-[11px] text-slate-500 mt-1">${b.author} · ${b.date} · ${b.channel}</div>
-          </div>
-        `).join('');
-      }
-
-      // 10. Smart Insights
-      const insightsContainer = document.getElementById('hub-insights-container');
-      if (insightsContainer) {
-        insightsContainer.innerHTML = data.insights.map(i => `
-          <div class="p-3 rounded-xl ${i.bg} border ${i.border} flex items-center space-x-3 text-xs ${i.text_color}">
-            <span class="w-5 h-5 rounded-full bg-white shadow-xs flex items-center justify-center font-bold text-xs shrink-0">${i.icon}</span>
-            <span class="font-medium">${i.text}</span>
-          </div>
-        `).join('');
+      if (dealsTbody) {
+        if (data.deals.length === 0) {
+          dealsTbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400">No initiatives found in CRM.</td></tr>`;
+        } else {
+          dealsTbody.innerHTML = data.deals.map(d => `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="py-2.5 px-3 font-semibold text-slate-900">
+                <a href="javascript:void(0)" onclick="App.openRecordDetail('${d.id}')" class="hover:text-teal-700 hover:underline">
+                  ${d.title}
+                </a>
+              </td>
+              <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
+              <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
+              <td class="py-2.5 px-3">
+                <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold" style="background-color: ${d.stage_color}20; color: ${d.stage_color};">
+                  ${d.stage_name}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 text-slate-600 font-medium">${d.owner_name}</td>
+              <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
+            </tr>
+          `).join('');
+        }
       }
     } catch (e) {
-      console.error('Error rendering outreach hub:', e);
+      console.error('Error rendering Zoho Bigin reports:', e);
     }
   },
 

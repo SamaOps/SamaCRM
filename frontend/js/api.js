@@ -100,8 +100,8 @@ const API = {
   getReports(pipelineId = 'corporate') {
     return this.req(`/reports/metrics?pipeline_id=${pipelineId}`);
   },
-  getOutreachHub(period = '7days', channel = 'all', member = 'everyone') {
-    return this.req(`/reports/outreach-hub?period=${period}&channel=${channel}&member=${member}`);
+  getBiginReports(pipelineId = 'corporate') {
+    return this.req(`/reports/bigin-summary?pipeline_id=${pipelineId}`);
   },
 
   // AI Copilot (Gemini 3.8 Flash)
