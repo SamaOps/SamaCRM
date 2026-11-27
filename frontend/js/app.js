@@ -23,7 +23,6 @@ const App = {
   async init() {
     await this.refreshData();
     this.setupKeyboard();
-    if (window.AICopilot) AICopilot.init();
   },
 
   async refreshData() {
@@ -322,11 +321,11 @@ const App = {
 
               let pipeBadge = '';
               if (d.pipeline_id === 'corporate') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">🏢 Corporate</span>`;
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Corporate</span>`;
               } else if (d.pipeline_id === 'ngo') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">🤝 NGO Partner</span>`;
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">NGO Partner</span>`;
               } else if (d.pipeline_id === 'grants') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">📜 Grants/Fellowship</span>`;
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Grants / Fellowship</span>`;
               }
 
               return `
@@ -466,12 +465,11 @@ const App = {
   async confirmWonDeal() {
     const deal = this.deals.find(d => d.id === this.pendingWonDealId);
     if (deal) {
-      const amount = Number(document.getElementById('won-amount-input').value) || deal.amount;
       const closingDate = document.getElementById('won-date-input').value || '2026-11-27';
-      await API.updateDeal(deal.id, { stage_id: 's7', amount, closing_date: closingDate, probability: 100 });
+      await API.updateDeal(deal.id, { stage_id: 's7', amount: 0, closing_date: closingDate, probability: 100 });
       this.closeWonModal();
       await this.refreshData();
-      this.showToast(`🎉 Deal Won for $${amount.toLocaleString()}!`);
+      this.showToast(`Partnership successfully secured with "${deal.title}"`);
     }
   },
 
@@ -589,31 +587,33 @@ const App = {
           ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400">No touches logged yet.</div>` : ''}
         </div>
       `;
-    } else if (tab === 'ai_intelligence') {
+    } else if (tab === 'outreach') {
+      const touches = await API.getTouchpoints(deal?.id, ct?.id);
       container.innerHTML = `
         <div class="space-y-4">
-          <div id="deal-ai-analysis-container"></div>
-          <div class="flex space-x-2">
-            <button onclick="AICopilot.analyzeCurrentDeal('${deal.id}')" class="px-3 py-1.5 bg-teal-600 text-white rounded-lg font-semibold hover:bg-teal-700">
-              Run Gemini Deal Analysis
+          <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+            <div>
+              <div class="font-bold text-slate-900 text-xs">Outreach Cadence & Engagement</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence with ${ct.first_name} ${ct.last_name} (${comp.name})</p>
+            </div>
+            <button onclick="App.openOutreachModal('${deal.id}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition">
+              + Log New Touchpoint
             </button>
           </div>
-        </div>
-      `;
-      AICopilot.analyzeCurrentDeal(deal.id);
-    } else if (tab === 'outreach') {
-      container.innerHTML = `
-        <div class="space-y-4">
-          <div class="p-3 bg-teal-50 border border-teal-200 rounded-xl">
-            <div class="font-bold text-teal-900">Gemini 3.8 Flash Outreach Generator</div>
-            <p class="text-[11px] text-teal-800">Generate tailored pitch for ${ct.first_name} at ${comp.name}</p>
+          <div class="space-y-2.5">
+            <div class="text-xs font-bold text-slate-700">Logged Outreach Interactions (${touches.length})</div>
+            ${touches.map(tp => `
+              <div class="p-3 bg-white rounded-xl border border-slate-200 space-y-1 hover:border-teal-300 transition">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
+                  <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome}</span>
+                </div>
+                <p class="text-slate-600 text-xs pt-1">${tp.note}</p>
+                <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 mt-2">${tp.occurred_at}</div>
+              </div>
+            `).join('')}
+            ${touches.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No outreach touches logged for this initiative yet.</div>` : ''}
           </div>
-          <div class="flex space-x-2">
-            <button onclick="AICopilot.generateOutreachCopy('${ct.id}', '${deal.id}', 'Email')" class="px-3 py-1 bg-white border border-slate-200 rounded text-xs font-semibold hover:bg-slate-50">Generate Email</button>
-            <button onclick="AICopilot.generateOutreachCopy('${ct.id}', '${deal.id}', 'LinkedIn')" class="px-3 py-1 bg-white border border-slate-200 rounded text-xs font-semibold hover:bg-slate-50">Generate LinkedIn</button>
-            <button onclick="AICopilot.generateOutreachCopy('${ct.id}', '${deal.id}', 'WhatsApp')" class="px-3 py-1 bg-white border border-slate-200 rounded text-xs font-semibold hover:bg-slate-50">Generate WhatsApp</button>
-          </div>
-          <div id="ai-outreach-preview"></div>
         </div>
       `;
     }
@@ -622,7 +622,7 @@ const App = {
   // Home Dashboard (Outreach Focused)
   renderHome() {
     if (!this.currentUser) return;
-    document.getElementById('home-greeting').textContent = `Good afternoon, ${this.currentUser.name} 👋`;
+    document.getElementById('home-greeting').textContent = `Good afternoon, ${this.currentUser.name}`;
 
     const openDeals = this.deals.filter(d => this.getStage(d.stage_id).stage_type === 'open');
     const meetingsDeals = this.deals.filter(d => {
@@ -655,7 +655,7 @@ const App = {
           </div>
           <span class="text-[10px] ${t.priority === 'High' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'} font-bold px-1.5 py-0.5 rounded">${t.priority}</span>
         </div>
-      `).join('') || `<div class="py-6 text-center text-slate-400">All follow-ups for today completed! 🎉</div>`;
+      `).join('') || `<div class="py-6 text-center text-slate-400">All follow-ups for today completed.</div>`;
     }
 
     const funnelEl = document.getElementById('home-stage-funnel');
@@ -1074,6 +1074,7 @@ const App = {
 
   // Modals: Add Deal
   isNewOrgMode: false,
+  isNewContactMode: false,
   toggleNewOrgInput() {
     this.isNewOrgMode = !this.isNewOrgMode;
     const selBox = document.getElementById('org-select-container');
@@ -1084,10 +1085,31 @@ const App = {
       custBox?.classList.remove('hidden');
       if (btn) btn.textContent = '← Select Existing';
       document.getElementById('add-deal-company-custom')?.focus();
+      // If adding a new org, also enable new contact input if not already enabled
+      if (!this.isNewContactMode) {
+        this.toggleNewContactInput();
+      }
     } else {
       selBox?.classList.remove('hidden');
       custBox?.classList.add('hidden');
       if (btn) btn.textContent = '+ New Org';
+    }
+  },
+
+  toggleNewContactInput() {
+    this.isNewContactMode = !this.isNewContactMode;
+    const selBox = document.getElementById('ct-select-container');
+    const custBox = document.getElementById('ct-custom-container');
+    const btn = document.getElementById('toggle-new-ct-btn');
+    if (this.isNewContactMode) {
+      selBox?.classList.add('hidden');
+      custBox?.classList.remove('hidden');
+      if (btn) btn.textContent = '← Select Existing';
+      document.getElementById('add-deal-contact-custom')?.focus();
+    } else {
+      selBox?.classList.remove('hidden');
+      custBox?.classList.add('hidden');
+      if (btn) btn.textContent = '+ New Contact';
     }
   },
 
@@ -1097,13 +1119,22 @@ const App = {
 
     // Reset inputs
     this.isNewOrgMode = false;
+    this.isNewContactMode = false;
     document.getElementById('org-select-container')?.classList.remove('hidden');
     document.getElementById('org-custom-container')?.classList.add('hidden');
     const toggleBtn = document.getElementById('toggle-new-org-btn');
     if (toggleBtn) toggleBtn.textContent = '+ New Org';
 
+    document.getElementById('ct-select-container')?.classList.remove('hidden');
+    document.getElementById('ct-custom-container')?.classList.add('hidden');
+    const toggleCtBtn = document.getElementById('toggle-new-ct-btn');
+    if (toggleCtBtn) toggleCtBtn.textContent = '+ New Contact';
+
     const customInput = document.getElementById('add-deal-company-custom');
     if (customInput) customInput.value = '';
+
+    const customCtInput = document.getElementById('add-deal-contact-custom');
+    if (customCtInput) customCtInput.value = '';
 
     document.getElementById('add-deal-title').value = '';
     document.getElementById('add-deal-closing').value = '2026-12-15';
@@ -1173,8 +1204,17 @@ const App = {
       companyId = document.getElementById('add-deal-company')?.value || null;
     }
 
-    const contactId = document.getElementById('add-deal-contact')?.value || null;
-    const pipelineId = document.getElementById('add-deal-pipeline')?.value || 'outreach';
+    let contactId = null;
+    if (this.isNewContactMode) {
+      const customContactName = document.getElementById('add-deal-contact-custom')?.value.trim();
+      if (customContactName) {
+        contactId = customContactName;
+      }
+    } else {
+      contactId = document.getElementById('add-deal-contact')?.value || null;
+    }
+
+    const pipelineId = document.getElementById('add-deal-pipeline')?.value || 'corporate';
     const stageId = document.getElementById('add-deal-stage')?.value;
     const programArea = document.getElementById('add-deal-program-area')?.value || 'General Outreach';
     const closingDate = document.getElementById('add-deal-closing')?.value || '2026-12-15';
@@ -1200,7 +1240,7 @@ const App = {
       });
       this.closeAddDealModal();
       await this.refreshData();
-      this.showToast(`✨ Created initiative "${title}"`);
+      this.showToast(`Created initiative "${title}"`);
     } catch (e) {
       this.showToast(`Failed to create initiative: ${e.message}`, null, true);
     }
@@ -1267,7 +1307,7 @@ const App = {
       });
       this.closeAddContactModal();
       await this.refreshData();
-      this.showToast(`✨ Added contact "${firstName} ${lastName}"`);
+      this.showToast(`Added contact "${firstName} ${lastName}"`);
     } catch (e) {
       this.showToast(`Failed to add contact: ${e.message}`, null, true);
     }
