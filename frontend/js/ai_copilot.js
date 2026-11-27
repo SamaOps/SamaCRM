@@ -19,7 +19,10 @@ const AICopilot = {
     if (drawer) {
       drawer.classList.toggle('hidden', !this.isOpen);
       if (this.isOpen) {
-        document.getElementById('ai-chat-input')?.focus();
+        this.renderMessages();
+        setTimeout(() => {
+          document.getElementById('ai-chat-input')?.focus();
+        }, 50);
       }
     }
   },
@@ -151,3 +154,10 @@ const AICopilot = {
     }
   }
 };
+
+// Auto-init on page load
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    AICopilot.init();
+  });
+}

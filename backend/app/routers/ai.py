@@ -27,12 +27,17 @@ def ai_draft_outreach(payload: AIDraftOutreachRequest):
         deal = conn.execute("SELECT * FROM deals WHERE id = ?", (payload.deal_id,)).fetchone() if payload.deal_id else None
         recent_touches = conn.execute("SELECT * FROM touchpoints WHERE contact_id = ? ORDER BY occurred_at DESC LIMIT 3", (payload.contact_id,)).fetchall() if contact else []
 
+    contact_dict = dict(contact) if contact else {}
+    company_dict = dict(company) if company else {}
+    deal_dict = dict(deal) if deal else {}
+    touches_list = [dict(t) for t in recent_touches]
+
     prompt = f"""
 Draft a high-conversion {payload.channel} outreach message for this prospect:
-- Contact: {contact['first_name']} {contact['last_name']} ({contact.get('title', 'Leader')})
-- Company: {company['name'] if company else 'Target Account'} ({company.get('industry', 'Tech') if company else ''})
-- Deal Context: {deal['title'] if deal else 'Outbound Lead'} (${deal['amount'] if deal else '25k'})
-- Recent Touchpoints: {json.dumps(recent_touches)}
+- Contact: {contact_dict.get('first_name', '')} {contact_dict.get('last_name', '')} ({contact_dict.get('title', 'Leader')})
+- Company: {company_dict.get('name', 'Target Account')} ({company_dict.get('industry', 'Tech')})
+- Deal Context: {deal_dict.get('title', 'Outbound Lead')} (${deal_dict.get('amount', '25000')})
+- Recent Touchpoints: {json.dumps(touches_list)}
 - Desired Tone: {payload.tone}
 - Custom Instructions: {payload.custom_instructions or 'Focus on scaling qualified meetings with dedicated SDR pods'}
 
@@ -55,11 +60,15 @@ def ai_analyze_deal(payload: AIAnalyzeDealRequest):
         touches = conn.execute("SELECT * FROM touchpoints WHERE deal_id = ? ORDER BY occurred_at DESC", (payload.deal_id,)).fetchall() if deal else []
         tasks = conn.execute("SELECT * FROM tasks WHERE related_id = ?", (payload.deal_id,)).fetchall() if deal else []
 
+    deal_dict = dict(deal) if deal else {}
+    touches_list = [dict(t) for t in touches]
+    tasks_list = [dict(t) for t in tasks]
+
     prompt = f"""
 Analyze this B2B pipeline deal and assess its win probability and risk factors:
-Deal: {json.dumps(deal)}
-Touchpoints: {json.dumps(touches)}
-Open Tasks: {json.dumps(tasks)}
+Deal: {json.dumps(deal_dict)}
+Touchpoints: {json.dumps(touches_list)}
+Open Tasks: {json.dumps(tasks_list)}
 
 Return valid JSON with:
 - win_probability_score (0-100)

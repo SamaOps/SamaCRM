@@ -41,16 +41,16 @@ class RAGService:
             if context_record_id:
                 d = conn.execute("SELECT * FROM deals WHERE id = ?", (context_record_id,)).fetchone()
                 if d:
-                    record_focus = {"type": "deal", "data": d}
+                    record_focus = {"type": "deal", "data": dict(d)}
                 else:
                     ct = conn.execute("SELECT * FROM contacts WHERE id = ?", (context_record_id,)).fetchone()
                     if ct:
-                        record_focus = {"type": "contact", "data": ct}
+                        record_focus = {"type": "contact", "data": dict(ct)}
 
         return {
-            "deals": deals,
-            "recent_touchpoints": touches,
-            "open_tasks": tasks,
+            "deals": [dict(r) for r in deals],
+            "recent_touchpoints": [dict(r) for r in touches],
+            "open_tasks": [dict(r) for r in tasks],
             "record_focus": record_focus
         }
 
