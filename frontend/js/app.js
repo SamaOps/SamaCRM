@@ -8,6 +8,7 @@ const App = {
   contacts: [],
   companies: [],
   tasks: [],
+  products: [],
   currentModule: 'pipelines',
   activePipelineId: 'outreach',
   viewMode: 'board',
@@ -27,13 +28,14 @@ const App = {
 
   async refreshData() {
     try {
-      const [users, pipelinesData, deals, contacts, companies, tasks] = await Promise.all([
+      const [users, pipelinesData, deals, contacts, companies, tasks, products] = await Promise.all([
         API.getUsers(),
         API.getPipelines(),
         API.getDeals(this.activePipelineId, this.filterOwner),
         API.getContacts(),
         API.getCompanies(),
-        API.getTasks()
+        API.getTasks(),
+        API.getProducts().catch(() => [])
       ]);
 
       this.users = users;
@@ -44,6 +46,7 @@ const App = {
       this.contacts = contacts;
       this.companies = companies;
       this.tasks = tasks;
+      this.products = products || [];
 
       this.renderUser();
       this.renderNotifications();
@@ -51,6 +54,7 @@ const App = {
       this.renderHome();
       this.renderContacts();
       this.renderCompanies();
+      this.renderProducts();
       this.renderActivities();
       this.renderReports();
     } catch (e) {
@@ -70,15 +74,18 @@ const App = {
 
     document.querySelectorAll('.nav-btn').forEach(btn => {
       if (btn.dataset.module === module) {
-        btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 transition';
+        btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-[#ecfdf5] text-[#047857] transition shadow-xs';
       } else {
-        btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition';
+        btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition';
       }
     });
 
     if (module === 'home') this.renderHome();
     if (module === 'pipelines') this.renderBoard();
     if (module === 'contacts') this.renderContacts();
+    if (module === 'companies') this.renderCompanies();
+    if (module === 'products') this.renderProducts();
+    if (module === 'activities') this.renderActivities();
     if (module === 'reports') this.renderReports();
   },
 
@@ -632,6 +639,44 @@ const App = {
         </div>
       `;
     }).join('');
+  },
+
+  renderProducts() {
+    const grid = document.getElementById('products-grid');
+    if (!grid) return;
+    if (!this.products || this.products.length === 0) {
+      grid.innerHTML = `
+        <div class="col-span-3 text-center py-12 text-slate-400 text-xs">
+          Loading offerings...
+        </div>
+      `;
+      return;
+    }
+    grid.innerHTML = this.products.map(p => `
+      <div class="p-5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:shadow-xs transition">
+        <div class="flex items-start justify-between">
+          <div class="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m7.5 4.27 9 5.15"/>
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+              <path d="m3.3 7 8.7 5 8.7-5"/>
+              <path d="M12 22V12"/>
+            </svg>
+          </div>
+          <span class="text-xs font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200">
+            $${Number(p.price).toLocaleString()}
+          </span>
+        </div>
+        <h3 class="font-bold text-sm text-slate-900 mt-3">${p.name}</h3>
+        <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${p.description || 'Enterprise package tailored for outbound campaigns.'}</p>
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span class="text-slate-400">SKU: ${p.id.toUpperCase()}</span>
+          <button onclick="App.quickCreate('deal')" class="text-teal-600 font-semibold hover:text-teal-800 flex items-center space-x-1">
+            <span>Attach to Deal →</span>
+          </button>
+        </div>
+      </div>
+    `).join('');
   },
 
   // Activities

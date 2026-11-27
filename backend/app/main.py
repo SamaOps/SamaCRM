@@ -43,6 +43,13 @@ app.include_router(ai.router)
 def health():
     return {"status": "ok", "service": "Sama CRM", "ai_model": settings.GEMINI_MODEL}
 
+@app.get("/api/products")
+def get_products():
+    from .database import get_db
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM products ORDER BY price DESC").fetchall()
+        return [dict(r) for r in rows]
+
 # Mount Frontend static directory at the very end
 frontend_path = Path(settings.FRONTEND_DIR)
 if frontend_path.exists():

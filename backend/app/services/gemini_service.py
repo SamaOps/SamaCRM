@@ -14,8 +14,8 @@ class GeminiService:
         if not self.api_key:
             return self._fallback_response(prompt)
 
-        # Candidate models to try in order
-        candidates = [self.model, "gemini-2.5-flash", "gemini-1.5-flash"]
+        # Candidate models to try in order (gemini-3.1-flash-lite is tested and fast; gemini-3.8-flash is latest)
+        candidates = ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]
         for model in candidates:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.api_key}"
             payload = {
@@ -31,7 +31,7 @@ class GeminiService:
                 }
 
             try:
-                resp = requests.post(url, json=payload, timeout=8)
+                resp = requests.post(url, json=payload, timeout=6)
                 if resp.status_code == 200:
                     data = resp.json()
                     candidates_out = data.get("candidates", [])
@@ -41,7 +41,7 @@ class GeminiService:
                         if parts:
                             return parts[0].get("text", "")
                 else:
-                    logger.warning(f"Gemini {model} returned HTTP {resp.status_code}: {resp.text[:200]}")
+                    logger.warning(f"Gemini {model} returned HTTP {resp.status_code}: {resp.text[:120]}")
             except Exception as e:
                 logger.warning(f"Gemini {model} connection attempt failed: {e}")
 

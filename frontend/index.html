@@ -38,18 +38,15 @@
 
       <!-- Right Actions -->
       <div class="flex items-center space-x-2 relative">
-        <button onclick="AICopilot.toggle()" class="h-8 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg flex items-center space-x-1.5 text-xs font-bold transition">
-          <span>✨ Gemini Copilot</span>
-        </button>
-
-        <button onclick="App.quickCreate('deal')" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1 text-xs font-semibold shadow-xs">
-          <span>+ Add Deal</span>
+        <button onclick="App.quickCreate('deal')" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          <span>Add Deal</span>
         </button>
 
         <!-- Notifications -->
         <div class="relative">
-          <button onclick="App.toggleNotifications()" class="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg relative">
-            <span>🔔</span>
+          <button onclick="App.toggleNotifications()" class="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg relative transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span id="notif-badge" class="hidden absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
           </button>
           <div id="notifications-menu" class="hidden absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 p-3 z-50 text-xs">
@@ -82,34 +79,101 @@
       <!-- SIDEBAR -->
       <aside id="sidebar" class="w-52 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none z-20">
         <div class="py-3 px-2 space-y-1">
-          <button onclick="App.navigate('home')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="home">
-            <span>🏠 Home</span>
+          <!-- Home -->
+          <button onclick="App.navigate('home')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="home">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                <polyline points="9 22 9 12 15 12 15 22"/>
+              </svg>
+              <span>Home</span>
+            </div>
           </button>
-          <button onclick="App.navigate('pipelines')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 transition" data-module="pipelines">
-            <span>📊 Pipelines</span>
-            <span id="badge-deals" class="text-[10px] bg-teal-200 text-teal-800 font-bold px-1.5 py-0.2 rounded-full">0</span>
+
+          <!-- Pipelines -->
+          <button onclick="App.navigate('pipelines')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-[#ecfdf5] text-[#047857] transition shadow-xs" data-module="pipelines">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="3"/>
+                <path d="M9 8v8"/>
+                <path d="M12 8v5"/>
+                <path d="M15 8v8"/>
+              </svg>
+              <span>Pipelines</span>
+            </div>
+            <span id="badge-deals" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#a7f3d0] text-[#065f46]">21</span>
           </button>
-          <button onclick="App.navigate('contacts')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="contacts">
-            <span>👥 Contacts</span>
-            <span id="badge-contacts" class="text-[10px] bg-slate-100 text-slate-600 font-semibold px-1.5 py-0.2 rounded-full">0</span>
+
+          <!-- Contacts -->
+          <button onclick="App.navigate('contacts')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="contacts">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+              <span>Contacts</span>
+            </div>
+            <span id="badge-contacts" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">25</span>
           </button>
-          <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="companies">
-            <span>🏢 Companies</span>
-            <span id="badge-companies" class="text-[10px] bg-slate-100 text-slate-600 font-semibold px-1.5 py-0.2 rounded-full">0</span>
+
+          <!-- Companies -->
+          <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="companies">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="14" height="18" x="5" y="3" rx="2"/>
+                <path d="M10 21v-2h4v2"/>
+              </svg>
+              <span>Companies</span>
+            </div>
+            <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">12</span>
           </button>
-          <button onclick="App.navigate('activities')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="activities">
-            <span>✅ Activities</span>
+
+          <!-- Products -->
+          <button onclick="App.navigate('products')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="products">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m7.5 4.27 9 5.15"/>
+                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+                <path d="m3.3 7 8.7 5 8.7-5"/>
+                <path d="M12 22V12"/>
+              </svg>
+              <span>Products</span>
+            </div>
           </button>
-          <button onclick="App.navigate('reports')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="reports">
-            <span>📈 Reports</span>
+
+          <!-- Activities -->
+          <button onclick="App.navigate('activities')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="activities">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 11 3 3L22 4"/>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+              </svg>
+              <span>Activities</span>
+            </div>
+            <span class="w-2 h-2 rounded-full bg-rose-500 inline-block mr-1"></span>
+          </button>
+
+          <!-- Reports -->
+          <button onclick="App.navigate('reports')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="reports">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" x2="18" y1="20" y2="10"/>
+                <line x1="12" x2="12" y1="20" y2="4"/>
+                <line x1="6" x2="6" y1="20" y2="14"/>
+              </svg>
+              <span>Reports</span>
+            </div>
           </button>
         </div>
+
+        <!-- Copilot Mini Trigger Card at bottom of sidebar -->
         <div class="p-3 border-t border-slate-100">
-          <div class="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs">
-            <div class="font-bold text-indigo-900 flex items-center gap-1">
-              <span>✨ Gemini 3.8 Flash</span>
+          <div onclick="AICopilot.toggle()" class="cursor-pointer p-2.5 rounded-xl bg-slate-50 hover:bg-teal-50/70 border border-slate-200/80 transition text-xs group">
+            <div class="font-bold text-slate-800 flex items-center justify-between group-hover:text-teal-900">
+              <span class="flex items-center gap-1.5"><span class="text-teal-600 font-bold">✦</span> Gemini Copilot</span>
+              <span class="text-[9px] text-teal-700 font-semibold bg-teal-100/80 px-1.5 py-0.5 rounded">RAG</span>
             </div>
-            <p class="text-[10px] text-indigo-700 mt-1">RAG Grounded Intelligence & Auto-Cadence Active</p>
+            <p class="text-[10px] text-slate-500 mt-1 leading-tight group-hover:text-teal-700">Click to query pipeline intelligence & auto-actions</p>
           </div>
         </div>
       </aside>
@@ -234,6 +298,18 @@
         <section id="view-companies" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
           <div class="pb-4 border-b border-slate-200 mb-6 font-bold text-base">Target Accounts</div>
           <div id="companies-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- PRODUCTS VIEW -->
+        <section id="view-products" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
+          <div class="pb-4 border-b border-slate-200 mb-6 flex items-center justify-between">
+            <div>
+              <h2 class="font-bold text-base text-slate-900">Products & Service Packages</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Sama outreach service packages and platform tier configurations</p>
+            </div>
+            <span class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg border border-teal-200">5 Active Offerings</span>
+          </div>
+          <div id="products-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
         <!-- ACTIVITIES VIEW -->

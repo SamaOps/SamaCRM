@@ -58,6 +58,11 @@ const API = {
     return this.req('/companies', { method: 'POST', body: JSON.stringify(data) });
   },
 
+  // Products
+  getProducts() {
+    return this.req('/products');
+  },
+
   // Pipelines
   getPipelines() {
     return this.req('/pipelines');
