@@ -240,8 +240,8 @@ const App = {
   renderBoard() {
     const filtered = this.getFilteredDeals();
     const totalSum = filtered.reduce((acc, d) => acc + d.amount, 0);
-    document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Deals`;
-    document.getElementById('pipeline-deals-sum').textContent = `$${totalSum.toLocaleString()}`;
+    document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Leads`;
+    document.getElementById('pipeline-deals-sum').textContent = `${filtered.length} Active`;
     document.getElementById('badge-deals').textContent = this.deals.length;
 
     const stages = this.activePipelineId === 'master' 
@@ -264,8 +264,7 @@ const App = {
               <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
             </div>
             <div class="flex items-center space-x-1">
-              <span class="text-[11px] font-bold text-slate-500">$${colSum > 1000 ? (colSum/1000).toFixed(0) + 'k' : colSum}</span>
-              <button onclick="App.quickAddDealToStage('${stage.id}')" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition">+</button>
+              <button onclick="App.openAddDealModal('${stage.id}')" title="Add deal to ${stage.name}" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
             </div>
           </div>
 
@@ -538,35 +537,67 @@ const App = {
     }
   },
 
-  // Home Dashboard
+  // Home Dashboard (Outreach Focused)
   renderHome() {
     if (!this.currentUser) return;
     document.getElementById('home-greeting').textContent = `Good afternoon, ${this.currentUser.name} 👋`;
 
     const openDeals = this.deals.filter(d => this.getStage(d.stage_id).stage_type === 'open');
-    const wonDeals = this.deals.filter(d => this.getStage(d.stage_id).stage_type === 'won');
-    const pipelineVal = openDeals.reduce((sum, d) => sum + d.amount, 0);
-    const wonVal = wonDeals.reduce((sum, d) => sum + d.amount, 0);
-
-    document.getElementById('home-stat-pipeline').textContent = `$${pipelineVal.toLocaleString()}`;
-    document.getElementById('home-stat-won').textContent = `$${wonVal.toLocaleString()}`;
+    const meetingsDeals = this.deals.filter(d => {
+      const st = this.getStage(d.stage_id);
+      return (st.name || '').toLowerCase().includes('meeting') || (st.name || '').toLowerCase().includes('proposal') || (st.name || '').toLowerCase().includes('negotiation');
+    });
 
     const todayTasks = this.tasks.filter(t => t.due_at === '2026-11-27' && t.status !== 'Completed');
     const overdueTasks = this.tasks.filter(t => t.due_at < '2026-11-27' && t.status !== 'Completed');
 
-    document.getElementById('home-stat-tasks').textContent = todayTasks.length;
-    document.getElementById('home-stat-overdue').textContent = overdueTasks.length;
+    const prospectsEl = document.getElementById('home-stat-prospects');
+    if (prospectsEl) prospectsEl.textContent = openDeals.length;
+    const meetingsEl = document.getElementById('home-stat-meetings');
+    if (meetingsEl) meetingsEl.textContent = meetingsDeals.length;
+    const tasksEl = document.getElementById('home-stat-tasks');
+    if (tasksEl) tasksEl.textContent = todayTasks.length;
+    const overdueEl = document.getElementById('home-stat-overdue');
+    if (overdueEl) overdueEl.textContent = overdueTasks.length;
+
+    const countPill = document.getElementById('home-tasks-count-pill');
+    if (countPill) countPill.textContent = `${todayTasks.length} Tasks`;
 
     const tasksList = document.getElementById('home-today-tasks');
-    tasksList.innerHTML = todayTasks.map(t => `
-      <div class="py-2.5 flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <input type="checkbox" onchange="App.toggleTask('${t.id}')" class="rounded border-slate-300 text-teal-600" />
-          <span class="font-medium text-slate-800">${t.subject}</span>
+    if (tasksList) {
+      tasksList.innerHTML = todayTasks.map(t => `
+        <div class="py-2.5 flex items-center justify-between">
+          <div class="flex items-center space-x-2.5">
+            <input type="checkbox" onchange="App.toggleTask('${t.id}')" class="rounded border-slate-300 text-teal-600 focus:ring-0" />
+            <span class="font-medium text-slate-800">${t.subject}</span>
+          </div>
+          <span class="text-[10px] ${t.priority === 'High' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'} font-bold px-1.5 py-0.5 rounded">${t.priority}</span>
         </div>
-        <span class="text-[10px] bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded">${t.priority}</span>
-      </div>
-    `).join('') || `<div class="py-4 text-center text-slate-400">No pending follow-ups for today!</div>`;
+      `).join('') || `<div class="py-6 text-center text-slate-400">All follow-ups for today completed! 🎉</div>`;
+    }
+
+    const funnelEl = document.getElementById('home-stage-funnel');
+    if (funnelEl) {
+      const activeStages = this.stages.filter(s => s.pipeline_id === 'outreach' && s.stage_type === 'open');
+      funnelEl.innerHTML = activeStages.map(st => {
+        const stageDeals = openDeals.filter(d => d.stage_id === st.id);
+        const pct = openDeals.length > 0 ? Math.round((stageDeals.length / openDeals.length) * 100) : 0;
+        return `
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span class="font-semibold text-slate-700 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full" style="background-color: ${st.color}"></span>
+                ${st.name}
+              </span>
+              <span class="font-bold text-slate-800">${stageDeals.length} ${stageDeals.length === 1 ? 'lead' : 'leads'}</span>
+            </div>
+            <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+              <div class="h-full rounded-full" style="width: ${Math.max(pct, stageDeals.length > 0 ? 15 : 0)}%; background-color: ${st.color}"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
   },
 
   // Contacts
@@ -767,32 +798,173 @@ const App = {
   },
 
   // Quick Creates
-  async quickCreate(type) {
+  quickCreate(type) {
     this.toggleQuickCreate(false);
     if (type === 'deal') {
-      await API.createDeal({
-        title: 'New Outreach Deal',
-        pipeline_id: this.activePipelineId === 'master' ? 'outreach' : this.activePipelineId,
-        stage_id: 's1',
-        amount: 20000,
-        currency: '$',
-        probability: 10,
-        closing_date: '2026-12-25',
-        owner_id: this.currentUser.id
-      });
-      await this.refreshData();
-      this.showToast('Created deal in New Lead');
+      this.openAddDealModal();
     } else if (type === 'contact') {
-      await API.createContact({
-        first_name: 'Alex',
-        last_name: 'Morgan',
-        email: `alex.${Date.now()}@example.com`,
-        title: 'Director of Growth',
-        company_id: this.companies[0]?.id,
-        owner_id: this.currentUser.id
+      this.openAddContactModal();
+    }
+  },
+
+  // Modals: Add Deal
+  openAddDealModal(preselectedStageId) {
+    const modal = document.getElementById('modal-add-deal');
+    if (!modal) return;
+
+    // Reset inputs
+    document.getElementById('add-deal-title').value = '';
+    document.getElementById('add-deal-amount').value = '15000';
+    document.getElementById('add-deal-closing').value = '2026-12-15';
+
+    // Populate Company dropdown
+    const compSelect = document.getElementById('add-deal-company');
+    if (compSelect) {
+      compSelect.innerHTML = `<option value="">-- None / Select Account --</option>` + 
+        this.companies.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    }
+
+    // Populate Contact dropdown
+    const ctSelect = document.getElementById('add-deal-contact');
+    if (ctSelect) {
+      ctSelect.innerHTML = `<option value="">-- None / Select Contact --</option>` + 
+        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+    }
+
+    // Populate Owner dropdown
+    const ownerSelect = document.getElementById('add-deal-owner');
+    if (ownerSelect) {
+      ownerSelect.innerHTML = this.users.map(u => 
+        `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u1') ? 'selected' : ''}>${u.name}</option>`
+      ).join('');
+    }
+
+    // Pipeline & Stage
+    const currentPipe = (this.activePipelineId === 'master' ? 'outreach' : this.activePipelineId) || 'outreach';
+    document.getElementById('add-deal-pipeline').value = currentPipe;
+    this.updateAddDealStages(currentPipe, preselectedStageId);
+
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-deal-title')?.focus(), 50);
+  },
+
+  closeAddDealModal() {
+    document.getElementById('modal-add-deal')?.classList.add('hidden');
+  },
+
+  updateAddDealStages(pipelineId, preselectedStageId) {
+    const stageSelect = document.getElementById('add-deal-stage');
+    if (!stageSelect) return;
+    const stages = this.stages.filter(s => s.pipeline_id === pipelineId && s.stage_type !== 'lost');
+    stageSelect.innerHTML = stages.map(s => `
+      <option value="${s.id}" ${s.id === preselectedStageId ? 'selected' : ''}>${s.name} (${s.probability}%)</option>
+    `).join('');
+  },
+
+  async submitAddDeal() {
+    const title = document.getElementById('add-deal-title').value.trim();
+    if (!title) {
+      this.showToast('Please enter a deal title', null, true);
+      return;
+    }
+    const companyId = document.getElementById('add-deal-company').value || null;
+    const contactId = document.getElementById('add-deal-contact').value || null;
+    const pipelineId = document.getElementById('add-deal-pipeline').value;
+    const stageId = document.getElementById('add-deal-stage').value;
+    const amount = parseFloat(document.getElementById('add-deal-amount').value) || 0;
+    const closingDate = document.getElementById('add-deal-closing').value || '2026-12-15';
+    const ownerId = document.getElementById('add-deal-owner').value;
+    const source = document.getElementById('add-deal-source').value;
+
+    const stageObj = this.getStage(stageId);
+
+    try {
+      await API.createDeal({
+        title,
+        company_id: companyId,
+        contact_id: contactId,
+        pipeline_id: pipelineId,
+        stage_id: stageId,
+        amount,
+        currency: '$',
+        probability: stageObj.probability || 10,
+        closing_date: closingDate,
+        owner_id: ownerId,
+        source,
+        tags: ['Outreach']
       });
+      this.closeAddDealModal();
       await this.refreshData();
-      this.showToast('Added contact Alex Morgan');
+      this.showToast(`✨ Successfully created deal "${title}"`);
+    } catch (e) {
+      this.showToast(`Failed to create deal: ${e.message}`, null, true);
+    }
+  },
+
+  // Modals: Add Contact
+  openAddContactModal() {
+    const modal = document.getElementById('modal-add-contact');
+    if (!modal) return;
+
+    // Reset inputs
+    document.getElementById('add-contact-first').value = '';
+    document.getElementById('add-contact-last').value = '';
+    document.getElementById('add-contact-title').value = '';
+    document.getElementById('add-contact-company-name').value = '';
+    document.getElementById('add-contact-email').value = '';
+    document.getElementById('add-contact-phone').value = '';
+    document.getElementById('add-contact-linkedin').value = '';
+
+    // Populate Owner dropdown
+    const ownerSelect = document.getElementById('add-contact-owner');
+    if (ownerSelect) {
+      ownerSelect.innerHTML = this.users.map(u => 
+        `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u1') ? 'selected' : ''}>${u.name}</option>`
+      ).join('');
+    }
+
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-contact-first')?.focus(), 50);
+  },
+
+  closeAddContactModal() {
+    document.getElementById('modal-add-contact')?.classList.add('hidden');
+  },
+
+  async submitAddContact() {
+    const firstName = document.getElementById('add-contact-first').value.trim();
+    const lastName = document.getElementById('add-contact-last').value.trim();
+    const email = document.getElementById('add-contact-email').value.trim();
+    if (!firstName || !lastName || !email) {
+      this.showToast('First Name, Last Name, and Email are required', null, true);
+      return;
+    }
+    const title = document.getElementById('add-contact-title').value.trim();
+    const companyName = document.getElementById('add-contact-company-name').value.trim();
+    const phone = document.getElementById('add-contact-phone').value.trim();
+    const linkedin = document.getElementById('add-contact-linkedin').value.trim();
+    const source = document.getElementById('add-contact-source').value;
+    const ownerId = document.getElementById('add-contact-owner').value;
+
+    try {
+      await API.createContact({
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        phone,
+        linkedin,
+        title,
+        company_id: companyName || null,
+        source,
+        owner_id: ownerId,
+        status: 'New Lead',
+        tags: ['Outreach-Prospect']
+      });
+      this.closeAddContactModal();
+      await this.refreshData();
+      this.showToast(`✨ Added contact "${firstName} ${lastName}"`);
+    } catch (e) {
+      this.showToast(`Failed to add contact: ${e.message}`, null, true);
     }
   },
 
@@ -848,6 +1020,8 @@ const App = {
       } else if (e.key === 'Escape') {
         this.closeCmdK();
         this.closeRecordDetail();
+        this.closeAddDealModal();
+        this.closeAddContactModal();
         this.closeWonModal();
         this.closeLostModal();
         this.closeOutreachModal();

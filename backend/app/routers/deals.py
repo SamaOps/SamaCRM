@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
+import uuid
 from ..database import get_db
 from ..models import DealCreate, DealUpdate
 
@@ -44,8 +45,7 @@ def get_deal(deal_id: str):
 @router.post("")
 def create_deal(payload: DealCreate):
     with get_db() as conn:
-        count = conn.execute("SELECT COUNT(*) as c FROM deals").fetchone()["c"]
-        deal_id = f"d_{count + 1}"
+        deal_id = f"d_{uuid.uuid4().hex[:6]}"
         conn.execute("""
             INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date, owner_id, source, tags)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

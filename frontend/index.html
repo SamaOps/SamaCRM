@@ -38,7 +38,7 @@
 
       <!-- Right Actions -->
       <div class="flex items-center space-x-2 relative">
-        <button onclick="App.quickCreate('deal')" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
+        <button onclick="App.openAddDealModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
           <span>Add Deal</span>
         </button>
@@ -165,17 +165,6 @@
             </div>
           </button>
         </div>
-
-        <!-- Copilot Mini Trigger Card at bottom of sidebar -->
-        <div class="p-3 border-t border-slate-100">
-          <div onclick="AICopilot.toggle()" class="cursor-pointer p-2.5 rounded-xl bg-slate-50 hover:bg-teal-50/70 border border-slate-200/80 transition text-xs group">
-            <div class="font-bold text-slate-800 flex items-center justify-between group-hover:text-teal-900">
-              <span class="flex items-center gap-1.5"><span class="text-teal-600 font-bold">✦</span> Gemini Copilot</span>
-              <span class="text-[9px] text-teal-700 font-semibold bg-teal-100/80 px-1.5 py-0.5 rounded">RAG</span>
-            </div>
-            <p class="text-[10px] text-slate-500 mt-1 leading-tight group-hover:text-teal-700">Click to query pipeline intelligence & auto-actions</p>
-          </div>
-        </div>
       </aside>
 
       <!-- VIEWS -->
@@ -233,40 +222,64 @@
           </div>
         </section>
 
-        <!-- HOME VIEW -->
+        <!-- HOME VIEW (OUTREACH FOCUSED - NO REVENUE) -->
         <section id="view-home" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6">
           <div class="flex items-center justify-between pb-4 border-b border-slate-200">
             <div>
               <h1 id="home-greeting" class="text-xl font-bold text-slate-900">Good afternoon 👋</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Live CRM Intelligence powered by FastAPI and Gemini 3.8 Flash</p>
+              <p class="text-xs text-slate-500 mt-0.5">Sama Outreach Dashboard • Active Prospecting & Follow-up Cadence</p>
             </div>
-            <button onclick="App.openOutreachModal()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs">
-              Log Outreach Touch
-            </button>
+            <div class="flex items-center space-x-2">
+              <button onclick="App.openAddContactModal()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition">
+                + Add Contact
+              </button>
+              <button onclick="App.openAddDealModal()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition">
+                + Add Deal
+              </button>
+            </div>
           </div>
 
+          <!-- Outreach KPI Grid (No dollar revenue) -->
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase">Active Pipeline</div>
-              <div id="home-stat-pipeline" class="text-2xl font-bold text-slate-900 mt-1">$0</div>
+              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active Outreach Leads</div>
+              <div id="home-stat-prospects" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+              <div class="text-[10px] text-teal-600 font-medium mt-1">In active outreach pipeline</div>
             </div>
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase">Won Revenue</div>
-              <div id="home-stat-won" class="text-2xl font-bold text-emerald-600 mt-1">$0</div>
+              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Meetings Scheduled</div>
+              <div id="home-stat-meetings" class="text-2xl font-bold text-teal-600 mt-1">0</div>
+              <div class="text-[10px] text-slate-400 font-medium mt-1">Qualified discovery calls</div>
             </div>
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase">Tasks Due Today</div>
-              <div id="home-stat-tasks" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Follow-ups Today</div>
+              <div id="home-stat-tasks" class="text-2xl font-bold text-indigo-600 mt-1">0</div>
+              <div class="text-[10px] text-slate-400 font-medium mt-1">Cadence tasks due today</div>
             </div>
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase">Overdue Actions</div>
-              <div id="home-stat-overdue" class="text-2xl font-bold text-red-600 mt-1">0</div>
+              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Overdue Actions</div>
+              <div id="home-stat-overdue" class="text-2xl font-bold text-rose-600 mt-1">0</div>
+              <div class="text-[10px] text-rose-500 font-medium mt-1">Requires immediate follow-up</div>
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-4">
-            <div class="font-bold text-xs text-slate-800 uppercase tracking-wider mb-3">Tasks Due Today</div>
-            <div id="home-today-tasks" class="divide-y divide-slate-100 text-xs"></div>
+          <!-- Two Main Columns: Follow-up Cadence & Outreach Stages -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <span class="font-bold text-xs text-slate-800 uppercase tracking-wider">Today's Follow-up Cadence</span>
+                <span id="home-tasks-count-pill" class="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full">0 Tasks</span>
+              </div>
+              <div id="home-today-tasks" class="divide-y divide-slate-100 text-xs"></div>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <span class="font-bold text-xs text-slate-800 uppercase tracking-wider">Outreach Cadence by Stage</span>
+                <button onclick="App.navigate('pipelines')" class="text-[11px] text-teal-600 hover:text-teal-800 font-semibold">View Board →</button>
+              </div>
+              <div id="home-stage-funnel" class="space-y-2 text-xs"></div>
+            </div>
           </div>
         </section>
 
@@ -274,7 +287,7 @@
         <section id="view-contacts" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-white">
           <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
             <span class="font-bold text-sm text-slate-800">Outreach Contacts</span>
-            <button onclick="App.quickCreate('contact')" class="h-8 px-3 bg-teal-600 text-white rounded-lg text-xs font-semibold">+ Add Contact</button>
+            <button onclick="App.openAddContactModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition">+ Add Contact</button>
           </div>
           <div class="flex-1 overflow-y-auto">
             <table class="w-full text-left border-collapse text-xs">
@@ -363,10 +376,16 @@
     </div>
   </div>
 
-  <!-- FLOATING GEMINI 3.8 FLASH RAG COPILOT BUTTON -->
+  <!-- FLOATING GEMINI CRM ASSISTANT ICON BUTTON (FAB) -->
   <div class="fixed bottom-5 right-5 z-40">
-    <button onclick="AICopilot.toggle()" class="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-teal-600 hover:from-indigo-700 hover:to-teal-700 text-white font-bold rounded-2xl shadow-2xl flex items-center space-x-2 text-xs transition">
-      <span>✨ Gemini CRM Assistant</span>
+    <button onclick="AICopilot.toggle()" title="Gemini CRM Assistant" aria-label="Gemini CRM Assistant" class="w-11 h-11 bg-gradient-to-tr from-indigo-600 to-teal-600 hover:from-indigo-700 hover:to-teal-700 text-white rounded-full shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 flex items-center justify-center transition-all duration-150 group">
+      <svg class="w-5 h-5 text-white transition-transform group-hover:rotate-12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+        <path d="M5 3v4"/>
+        <path d="M19 17v4"/>
+        <path d="M3 5h4"/>
+        <path d="M17 19h4"/>
+      </svg>
     </button>
   </div>
 
@@ -472,6 +491,169 @@
         <button onclick="App.closeOutreachModal()" class="px-3 py-1.5 border rounded-lg">Cancel</button>
         <button onclick="App.saveOutreach()" class="px-4 py-1.5 bg-teal-600 text-white font-bold rounded-lg">Save Touch</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD DEAL -->
+  <div id="modal-add-deal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-xs max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Add New Outreach Deal / Lead</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Create a prospective account or campaign in the pipeline</p>
+        </div>
+        <button onclick="App.closeAddDealModal()" class="text-slate-400 hover:text-slate-600 text-base p-1">✕</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitAddDeal();" class="space-y-3.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Deal / Campaign Title <span class="text-red-500">*</span></label>
+          <input type="text" id="add-deal-title" required placeholder="e.g. Acme Health - Enterprise Outbound Sprint" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Target Account / Company</label>
+            <select id="add-deal-company" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <!-- populated dynamically -->
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Primary Contact</label>
+            <select id="add-deal-contact" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <!-- populated dynamically -->
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Pipeline</label>
+            <select id="add-deal-pipeline" onchange="App.updateAddDealStages(this.value)" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <option value="outreach">Outreach Pipeline</option>
+              <option value="partnerships">Partnerships Pipeline</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Initial Stage</label>
+            <select id="add-deal-stage" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <!-- populated dynamically based on pipeline -->
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Target Value ($) <span class="text-slate-400 font-normal">(optional)</span></label>
+            <input type="number" id="add-deal-amount" value="15000" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Target Follow-up Date</label>
+            <input type="date" id="add-deal-closing" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Lead Owner</label>
+            <select id="add-deal-owner" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <!-- populated dynamically -->
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Lead Source</label>
+            <select id="add-deal-source" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <option>Cold LinkedIn</option>
+              <option>Cold Email</option>
+              <option>Referral</option>
+              <option>Conference</option>
+              <option>Inbound</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeAddDealModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg shadow-xs transition">Create Deal</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD CONTACT -->
+  <div id="modal-add-contact" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-xs max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Add New Outreach Contact</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Add a prospective decision-maker or champion</p>
+        </div>
+        <button onclick="App.closeAddContactModal()" class="text-slate-400 hover:text-slate-600 text-base p-1">✕</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitAddContact();" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">First Name <span class="text-red-500">*</span></label>
+            <input type="text" id="add-contact-first" required placeholder="Elena" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Last Name <span class="text-red-500">*</span></label>
+            <input type="text" id="add-contact-last" required placeholder="Rostova" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Job Title</label>
+            <input type="text" id="add-contact-title" placeholder="VP of Growth" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Company / Account Name</label>
+            <input type="text" id="add-contact-company-name" placeholder="Acme Health Solutions" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Email Address <span class="text-red-500">*</span></label>
+            <input type="email" id="add-contact-email" required placeholder="elena@acmehealth.io" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Phone / WhatsApp</label>
+            <input type="text" id="add-contact-phone" placeholder="+1-415-555-0192" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">LinkedIn Profile</label>
+            <input type="url" id="add-contact-linkedin" placeholder="https://linkedin.com/in/..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Lead Source</label>
+            <select id="add-contact-source" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <option>Cold LinkedIn</option>
+              <option>Cold Email</option>
+              <option>Referral</option>
+              <option>Conference</option>
+              <option>Inbound</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Lead Owner</label>
+          <select id="add-contact-owner" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <!-- populated dynamically -->
+          </select>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeAddContactModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg shadow-xs transition">Add Contact</button>
+        </div>
+      </form>
     </div>
   </div>
 

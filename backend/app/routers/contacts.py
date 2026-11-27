@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
+import uuid
 from ..database import get_db
 from ..models import ContactCreate
 
@@ -49,15 +50,27 @@ def create_contact(payload: ContactCreate):
             if existing:
                 raise HTTPException(status_code=409, detail=f"A contact with email '{payload.email}' already exists: {existing['first_name']} {existing['last_name']}")
 
-        count = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
-        ct_id = f"ct_{count + 1}"
+        company_id = payload.company_id
+        if company_id:
+            # Check if company_id is an existing ID or name
+            comp_exists = conn.execute("SELECT id FROM companies WHERE id = ?", (company_id,)).fetchone()
+            if not comp_exists:
+                name_match = conn.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (company_id,)).fetchone()
+                if name_match:
+                    company_id = name_match["id"]
+                else:
+                    new_cid = f"c_{uuid.uuid4().hex[:6]}"
+                    conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (new_cid, company_id, payload.owner_id))
+                    company_id = new_cid
+
+        ct_id = f"ct_{uuid.uuid4().hex[:6]}"
         conn.execute("""
             INSERT INTO contacts (id, first_name, last_name, email, phone, whatsapp, linkedin, title, company_id, source, owner_id, status, tags)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             ct_id, payload.first_name, payload.last_name, payload.email, payload.phone,
             payload.whatsapp or payload.phone, payload.linkedin, payload.title,
-            payload.company_id, payload.source, payload.owner_id, payload.status,
+            company_id, payload.source, payload.owner_id, payload.status,
             json.dumps(payload.tags)
         ))
         return {"id": ct_id, "status": "created"}
