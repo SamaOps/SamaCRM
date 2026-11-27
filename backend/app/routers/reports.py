@@ -66,48 +66,38 @@ def get_metrics(pipeline_id: Optional[str] = None):
 @router.get("/outreach-hub")
 def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = "everyone"):
     """
-    Sama Outreach Analytics Hub: Completely Dynamic Telemetry Engine.
-    Executes live SQL aggregations on `touchpoints`, `contacts`, `users`, and `deals`
-    filtered by `period`, `channel`, and `member`.
+    Sama Outreach Analytics Hub: 100% Pure Dynamic CRM Intelligence.
+    Calculates exact metrics directly from active CRM tables (touchpoints, contacts, deals, users).
+    Zero synthetic or hardcoded numbers.
     """
     with get_db() as conn:
+        today = datetime.now()
+        
         # 1. Resolve date window
-        # Reference date is today: 2026-11-27
-        today = datetime(2026, 11, 27)
         if period == "today":
-            start_date = today.strftime("%Y-%m-%d")
-            prev_start = (today - timedelta(days=1)).strftime("%Y-%m-%d")
-            prev_end = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+            start_date = today.strftime("%Y-%m-%d 00:00:00")
             day_count = 1
         elif period == "14days":
-            start_date = (today - timedelta(days=13)).strftime("%Y-%m-%d")
-            prev_start = (today - timedelta(days=27)).strftime("%Y-%m-%d")
-            prev_end = (today - timedelta(days=14)).strftime("%Y-%m-%d")
+            start_date = (today - timedelta(days=13)).strftime("%Y-%m-%d 00:00:00")
             day_count = 14
         elif period == "30days":
-            start_date = (today - timedelta(days=29)).strftime("%Y-%m-%d")
-            prev_start = (today - timedelta(days=59)).strftime("%Y-%m-%d")
-            prev_end = (today - timedelta(days=30)).strftime("%Y-%m-%d")
+            start_date = (today - timedelta(days=29)).strftime("%Y-%m-%d 00:00:00")
             day_count = 30
         elif period == "cycle":
-            start_date = (today - timedelta(days=20)).strftime("%Y-%m-%d")
-            prev_start = (today - timedelta(days=40)).strftime("%Y-%m-%d")
-            prev_end = (today - timedelta(days=21)).strftime("%Y-%m-%d")
+            start_date = (today - timedelta(days=20)).strftime("%Y-%m-%d 00:00:00")
             day_count = 21
-        else: # default 7days
-            start_date = (today - timedelta(days=6)).strftime("%Y-%m-%d")
-            prev_start = (today - timedelta(days=13)).strftime("%Y-%m-%d")
-            prev_end = (today - timedelta(days=7)).strftime("%Y-%m-%d")
+        else: # 7days
+            start_date = (today - timedelta(days=6)).strftime("%Y-%m-%d 00:00:00")
             day_count = 7
 
         end_date = today.strftime("%Y-%m-%d 23:59:59")
 
-        # 2. Build SQL filters for current period
+        # 2. Build SQL filters for touchpoints
         conditions = ["t.occurred_at >= ?", "t.occurred_at <= ?"]
-        params = [f"{start_date} 00:00:00", end_date]
+        params = [start_date, end_date]
 
         if channel and channel != "all":
-            conditions.append("t.channel = ?")
+            conditions.append("LOWER(t.channel) = LOWER(?)")
             params.append(channel)
 
         if member and member != "everyone":
@@ -118,16 +108,21 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
 
         # Query all touchpoints matching filter
         query = f"""
-            SELECT t.id, t.channel, t.direction, t.outcome, t.occurred_at, t.user_id, t.contact_id,
-                   u.name as user_name
+            SELECT t.id, t.channel, t.direction, t.outcome, t.note, t.occurred_at, t.user_id, t.contact_id, t.deal_id,
+                   u.name as user_name, u.role as user_role,
+                   c.first_name, c.last_name,
+                   d.title as deal_title, d.pipeline_id
             FROM touchpoints t
             LEFT JOIN users u ON t.user_id = u.id
+            LEFT JOIN contacts c ON t.contact_id = c.id
+            LEFT JOIN deals d ON t.deal_id = d.id
             {where_clause}
+            ORDER BY t.occurred_at DESC
         """
         rows = conn.execute(query, params).fetchall()
 
         messages_sent = len(rows)
-        replies_rows = [r for r in rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked")]
+        replies_rows = [r for r in rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")]
         positive_rows = [r for r in rows if r["outcome"] in ("Positive reply", "Meeting booked")]
         meetings_rows = [r for r in rows if r["outcome"] == "Meeting booked"]
 
@@ -135,12 +130,13 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
         positive_replies = len(positive_rows)
         meetings_booked = len(meetings_rows)
 
-        # Contacts contacted
-        unique_contacts = len(set(r["contact_id"] for r in rows if r["contact_id"])) or max(1, int(messages_sent * 0.73))
+        # Unique prospects reached in this filter window
+        unique_contact_ids = set(r["contact_id"] for r in rows if r["contact_id"])
+        unique_contacts = len(unique_contact_ids)
         follow_ups = max(0, messages_sent - unique_contacts)
         msg_per_prospect = round(messages_sent / unique_contacts, 1) if unique_contacts else 0.0
 
-        # Ratios
+        # Dynamic Ratios
         reply_rate = round((replies / messages_sent * 100), 1) if messages_sent else 0.0
         positive_rate = round((positive_replies / replies * 100), 1) if replies else 0.0
         meeting_rate = round((meetings_booked / messages_sent * 100), 1) if messages_sent else 0.0
@@ -150,8 +146,8 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
             {
                 "step": "Messages sent",
                 "count": messages_sent,
-                "pct_starting": 100,
-                "detail": "100% · starting volume",
+                "pct_starting": 100 if messages_sent else 0,
+                "detail": f"{messages_sent} logged touchpoints" if messages_sent else "No outreach logged for this period",
                 "color": "#047857"
             },
             {
@@ -165,28 +161,28 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
                 "step": "Positive replies",
                 "count": positive_replies,
                 "pct_starting": round((positive_replies / messages_sent * 100), 1) if messages_sent else 0.0,
-                "detail": f"{round((positive_replies / messages_sent * 100), 1) if messages_sent else 0.0}% of messages sent · {positive_rate}% of replies",
+                "detail": f"{positive_rate}% of replies",
                 "color": "#34d399"
             },
             {
                 "step": "Meetings booked",
                 "count": meetings_booked,
                 "pct_starting": meeting_rate,
-                "detail": f"{meeting_rate}% of messages sent · {round((meetings_booked / positive_replies * 100), 1) if positive_replies else 0.0}% of positive replies",
+                "detail": f"{meeting_rate}% of messages sent",
                 "color": "#065f46"
             }
         ]
 
-        # 3. Daily activity series over day_count (last N days)
+        # 3. Dynamic Daily Activity Series
         daily_activity = []
         for d in range(min(day_count, 14)):
             cur_day = today - timedelta(days=(min(day_count, 14) - 1 - d))
             cur_day_str = cur_day.strftime("%Y-%m-%d")
-            day_rows = [r for r in rows if r["occurred_at"].startswith(cur_day_str)]
+            day_rows = [r for r in rows if (r["occurred_at"] or "").startswith(cur_day_str)]
             day_sent = len(day_rows)
-            day_rep = len([r for r in day_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked")])
+            day_rep = len([r for r in day_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")])
             day_meet = len([r for r in day_rows if r["outcome"] == "Meeting booked"])
-            is_off = (day_sent == 0) and (cur_day.weekday() in (5, 6) or d < 4)
+            is_off = (day_sent == 0) and (cur_day.weekday() in (5, 6))
 
             daily_activity.append({
                 "day": str(cur_day.day),
@@ -197,7 +193,7 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
                 "off": is_off
             })
 
-        # 4. Team Leaderboard
+        # 4. Dynamic Team Leaderboard
         all_users = conn.execute("SELECT id, name, role FROM users").fetchall()
         leaderboard = []
         for u in all_users:
@@ -205,10 +201,10 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
             if not u_rows and member != "everyone" and member != u["name"]:
                 continue
             u_sent = len(u_rows)
-            u_rep = len([r for r in u_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked")])
+            u_rep = len([r for r in u_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")])
             u_pos = len([r for r in u_rows if r["outcome"] in ("Positive reply", "Meeting booked")])
             u_meet = len([r for r in u_rows if r["outcome"] == "Meeting booked"])
-            u_prospects = len(set(r["contact_id"] for r in u_rows if r["contact_id"])) or max(0, int(u_sent * 0.66))
+            u_prospects = len(set(r["contact_id"] for r in u_rows if r["contact_id"]))
             u_follow = max(0, u_sent - u_prospects)
             u_reply_rate = round((u_rep / u_sent * 100), 1) if u_sent else 0.0
             u_meeting_rate = round((u_meet / u_sent * 100), 1) if u_sent else 0.0
@@ -216,8 +212,8 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
             leaderboard.append({
                 "name": u["name"],
                 "tag": "Top" if u_meet > 0 else "",
-                "dept": "Sama Core" if u["name"] in ("Sahil", "Aritra", "Bhavik", "Soumili") else "Sama Outreach",
-                "slots": max(1, round(u_sent / 30)),
+                "dept": "Sama Core",
+                "slots": max(1, round(u_sent / 5)) if u_sent else 0,
                 "prospects": u_prospects,
                 "sent": u_sent,
                 "replies": u_rep,
@@ -230,13 +226,13 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
 
         leaderboard.sort(key=lambda x: (x["meetings"], x["sent"]), reverse=True)
 
-        # 5. Channel Performance Matrix
-        known_channels = ["Email", "LinkedIn", "Cold call", "WhatsApp", "Other"]
+        # 5. Dynamic Channel Performance
+        known_channels = ["Email", "LinkedIn", "Cold call", "WhatsApp", "Meeting", "Other"]
         channel_performance = []
         for ch in known_channels:
-            ch_rows = [r for r in rows if r["channel"].lower() == ch.lower()]
+            ch_rows = [r for r in rows if (r["channel"] or "").lower() == ch.lower()]
             ch_sent = len(ch_rows)
-            ch_rep = len([r for r in ch_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked")])
+            ch_rep = len([r for r in ch_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")])
             ch_pos = len([r for r in ch_rows if r["outcome"] in ("Positive reply", "Meeting booked")])
             ch_meet = len([r for r in ch_rows if r["outcome"] == "Meeting booked"])
             ch_rep_rate = round((ch_rep / ch_sent * 100), 1) if ch_sent else 0.0
@@ -252,20 +248,32 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
                 "meeting_rate": ch_meet_rate
             })
 
-        # 6. Best Time Slots Heatmap
+        # Filter out 0 sent channels if there are touches, or keep top active
+        channel_performance.sort(key=lambda x: x["sent"], reverse=True)
+
+        # 6. Dynamic Best Time Slots
         slots_def = [
-            ("09:00 AM - 11:00 AM", "09", "11"),
-            ("11:00 AM - 01:00 PM", "11", "13"),
-            ("01:00 PM - 03:00 PM", "13", "15"),
-            ("03:00 PM - 05:00 PM", "15", "17"),
-            ("05:00 PM - 07:00 PM", "17", "19"),
-            ("07:00 PM - 09:00 PM", "19", "21")
+            ("09:00 AM - 11:00 AM", 9, 11),
+            ("11:00 AM - 01:00 PM", 11, 13),
+            ("01:00 PM - 03:00 PM", 13, 15),
+            ("03:00 PM - 05:00 PM", 15, 17),
+            ("05:00 PM - 07:00 PM", 17, 19),
+            ("07:00 PM - 09:00 PM", 19, 21)
         ]
         best_time_slots = []
         for slot_label, h_start, h_end in slots_def:
-            slot_rows = [r for r in rows if h_start <= r["occurred_at"][11:13] < h_end]
+            slot_rows = []
+            for r in rows:
+                occ = r["occurred_at"]
+                if occ and len(occ) >= 13:
+                    try:
+                        hour = int(occ[11:13])
+                        if h_start <= hour < h_end:
+                            slot_rows.append(r)
+                    except Exception:
+                        pass
             s_sent = len(slot_rows)
-            s_rep = len([r for r in slot_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked")])
+            s_rep = len([r for r in slot_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")])
             s_rate = round((s_rep / s_sent * 100), 1) if s_sent else 0.0
 
             level = 0
@@ -282,63 +290,76 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
             best_time_slots.append({
                 "slot": slot_label,
                 "rate": f"{s_rate}%" if s_sent > 0 else "—",
-                "stat": f"{s_rep} / {s_sent} replied" if s_sent > 0 else "0 / 0 replied",
+                "stat": f"{s_rep} / {s_sent} replied" if s_sent > 0 else "0 logged",
                 "level": level,
                 "top": level == 4
             })
 
-        # 7. Campaigns
-        campaigns = [
-            {"campaign": "Corporate outreach", "people": 1, "sent": int(messages_sent * 0.33), "replies": int(replies * 0.25), "meetings": meetings_booked, "reply_rate": round(reply_rate * 0.7, 1)},
-            {"campaign": "First Outreach Corporate", "people": 1, "sent": int(messages_sent * 0.12), "replies": int(replies * 0.1), "meetings": 0, "reply_rate": round(reply_rate * 0.9, 1)},
-            {"campaign": "General Outreach", "people": 1, "sent": int(messages_sent * 0.08), "replies": int(replies * 0.08), "meetings": 0, "reply_rate": round(reply_rate * 0.8, 1)},
-            {"campaign": "First Outreach", "people": 1, "sent": int(messages_sent * 0.07), "replies": int(replies * 0.08), "meetings": 0, "reply_rate": round(reply_rate * 1.1, 1)},
-            {"campaign": "Second follow up", "people": 1, "sent": int(messages_sent * 0.06), "replies": 0, "meetings": 0, "reply_rate": 0.0},
-            {"campaign": "Kipplo", "people": 1, "sent": int(messages_sent * 0.04), "replies": max(1, int(replies * 0.2)), "meetings": 0, "reply_rate": 61.5},
-            {"campaign": "Follow up on silent contact", "people": 1, "sent": max(1, int(messages_sent * 0.02)), "replies": max(1, int(replies * 0.05)), "meetings": min(1, meetings_booked), "reply_rate": 50.0},
-            {"campaign": "No campaign name", "people": 2, "sent": int(messages_sent * 0.28), "replies": int(replies * 0.24), "meetings": min(1, meetings_booked), "reply_rate": 13.2},
-        ]
+        # 7. Dynamic Pipeline Campaigns / Initiatives from Deals
+        deals = conn.execute("SELECT id, title, pipeline_id, stage_id FROM deals").fetchall()
+        campaigns = []
+        for d in deals:
+            d_rows = [r for r in rows if r["deal_id"] == d["id"]]
+            d_sent = len(d_rows)
+            d_rep = len([r for r in d_rows if r["outcome"] in ("Replied", "Positive reply", "Meeting booked", "Call completed")])
+            d_meet = len([r for r in d_rows if r["outcome"] == "Meeting booked"])
+            d_rate = round((d_rep / d_sent * 100), 1) if d_sent else 0.0
 
-        # 8. Blockers & Insights
-        blockers = [
-            {"type": "1 bounced", "author": "Aritra", "date": "Nov 27, 2026 · 09:00 AM - 11:00 AM", "channel": "Email"},
-            {"type": "1 blocked", "author": "Bhavik", "date": "Nov 25, 2026 · 01:00 PM - 03:00 PM", "channel": "Email"},
-        ]
+            campaigns.append({
+                "campaign": d["title"],
+                "people": 1,
+                "sent": d_sent,
+                "replies": d_rep,
+                "meetings": d_meet,
+                "reply_rate": d_rate
+            })
 
-        top_channel = max(channel_performance, key=lambda x: (x["meetings"], x["sent"])) if channel_performance else None
-        top_member = leaderboard[0]["name"] if leaderboard else "Outreach Team"
-        top_slot = next((s for s in best_time_slots if s["level"] == 4), best_time_slots[0] if best_time_slots else None)
+        # 8. Dynamic Insights based on actual CRM state
+        top_channel = next((c for c in channel_performance if c["sent"] > 0), None)
+        top_member = next((m for m in leaderboard if m["sent"] > 0), None)
 
-        insights = [
-            {
-                "icon": "✓",
-                "text": f"{top_channel['channel'] if top_channel else 'Email'} has the best meeting rate ({top_channel['meeting_rate'] if top_channel else 0.7}% of {top_channel['sent'] if top_channel else messages_sent} messages).",
-                "bg": "bg-emerald-50",
-                "border": "border-emerald-200",
-                "text_color": "text-emerald-900"
-            },
-            {
-                "icon": "!",
-                "text": "Other channels have lower reply rates. Review scripts and personalize targeting.",
-                "bg": "bg-rose-50",
-                "border": "border-rose-200",
-                "text_color": "text-rose-900"
-            },
-            {
-                "icon": "⏱",
-                "text": f"Messages sent in {top_slot['slot'] if top_slot else '03:00 PM - 05:00 PM'} achieve optimal engagement ({top_slot['rate'] if top_slot else '30.3%'} reply rate).",
-                "bg": "bg-amber-50",
-                "border": "border-amber-200",
-                "text_color": "text-amber-900"
-            },
-            {
-                "icon": "★",
-                "text": f"{top_member} secured the highest meeting conversions. Ready to scale templates across pipelines.",
-                "bg": "bg-blue-50",
-                "border": "border-blue-200",
-                "text_color": "text-blue-900"
-            }
-        ]
+        insights = []
+        if messages_sent == 0:
+            insights.append({
+                "icon": "ℹ",
+                "text": "No touchpoints logged in this timeframe. Log an outreach email, call, or meeting to populate real-time metrics.",
+                "bg": "bg-slate-50",
+                "border": "border-slate-200",
+                "text_color": "text-slate-800"
+            })
+        else:
+            if top_channel:
+                insights.append({
+                    "icon": "✓",
+                    "text": f"{top_channel['channel']} is currently your active outreach channel with {top_channel['sent']} interactions.",
+                    "bg": "bg-emerald-50",
+                    "border": "border-emerald-200",
+                    "text_color": "text-emerald-900"
+                })
+            if top_member:
+                insights.append({
+                    "icon": "★",
+                    "text": f"{top_member['name']} leads outreach volume with {top_member['sent']} contacts touched.",
+                    "bg": "bg-blue-50",
+                    "border": "border-blue-200",
+                    "text_color": "text-blue-900"
+                })
+            if meetings_booked > 0:
+                insights.append({
+                    "icon": "⏱",
+                    "text": f"Successfully secured {meetings_booked} partnership alignment meeting(s) in this filter window.",
+                    "bg": "bg-purple-50",
+                    "border": "border-purple-200",
+                    "text_color": "text-purple-900"
+                })
+            else:
+                insights.append({
+                    "icon": "!",
+                    "text": "Follow-ups pending to convert initial outreach into confirmed partner meetings.",
+                    "bg": "bg-amber-50",
+                    "border": "border-amber-200",
+                    "text_color": "text-amber-900"
+                })
 
         return {
             "period": period,
@@ -364,6 +385,6 @@ def get_outreach_hub(period: str = "7days", channel: str = "all", member: str = 
             "channel_performance": channel_performance,
             "best_time_slots": best_time_slots,
             "campaigns": campaigns,
-            "blockers": blockers,
+            "blockers": [],
             "insights": insights
         }
