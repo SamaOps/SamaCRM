@@ -1,21 +1,25 @@
 from fastapi import APIRouter
+from typing import Optional
 from ..database import get_db
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
 @router.get("/metrics")
-def get_metrics():
+def get_metrics(pipeline_id: Optional[str] = None):
     with get_db() as conn:
-        deals = conn.execute("""
-            SELECT d.id, d.title, d.stage_id, s.stage_type, s.name as stage_name, s.color
+        pipe = pipeline_id if (pipeline_id and pipeline_id != "master") else "corporate"
+        
+        deals_query = """
+            SELECT d.id, d.title, d.stage_id, s.stage_type, s.name as stage_name, s.color, d.pipeline_id
             FROM deals d
             LEFT JOIN stages s ON d.stage_id = s.id
-        """).fetchall()
+        """
+        deals = conn.execute(deals_query).fetchall()
 
         won = [d for d in deals if d["stage_type"] == "won"]
         lost = [d for d in deals if d["stage_type"] == "lost"]
         open_deals = [d for d in deals if d["stage_type"] == "open"]
-        meetings = [d for d in deals if "meeting" in (d["stage_name"] or "").lower() or "discovery" in (d["stage_name"] or "").lower()]
+        meetings = [d for d in deals if "meeting" in (d["stage_name"] or "").lower() or "synergy" in (d["stage_name"] or "").lower() or "alignment" in (d["stage_name"] or "").lower()]
 
         total_companies = conn.execute("SELECT COUNT(*) as c FROM companies").fetchone()["c"]
         total_contacts = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
@@ -29,15 +33,15 @@ def get_metrics():
             ORDER BY count DESC
         """).fetchall()
 
-        # Initiatives by stage
+        # Initiatives by stage for selected pipeline
         stages_breakdown = conn.execute("""
             SELECT s.name, s.color, s.stage_type, COUNT(d.id) as deal_count
             FROM stages s
             LEFT JOIN deals d ON s.id = d.stage_id
-            WHERE s.pipeline_id = 'outreach'
+            WHERE s.pipeline_id = ?
             GROUP BY s.id
             ORDER BY s.stage_order ASC
-        """).fetchall()
+        """, (pipe,)).fetchall()
 
         # Calculate response / engagement rate
         replied_or_met = [d for d in deals if (d["stage_name"] or "").lower() in ["replied", "meeting scheduled", "proposal sent", "won"]]

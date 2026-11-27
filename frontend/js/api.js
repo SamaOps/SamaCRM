@@ -20,7 +20,7 @@ const API = {
   },
 
   // Deals
-  getDeals(pipelineId = 'outreach', ownerId = 'all') {
+  getDeals(pipelineId = 'corporate', ownerId = 'all') {
     return this.req(`/deals?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
   },
   getDeal(id) {
@@ -97,8 +97,8 @@ const API = {
   },
 
   // Reports
-  getReports() {
-    return this.req('/reports/metrics');
+  getReports(pipelineId = 'corporate') {
+    return this.req(`/reports/metrics?pipeline_id=${pipelineId}`);
   },
 
   // AI Copilot (Gemini 3.8 Flash)

@@ -10,7 +10,7 @@ const App = {
   tasks: [],
   products: [],
   currentModule: 'pipelines',
-  activePipelineId: 'outreach',
+  activePipelineId: 'corporate',
   viewMode: 'board',
   filterOwner: 'all',
   filterOverdue: false,
@@ -196,6 +196,20 @@ const App = {
   // Pipeline Board
   async setPipeline(pipelineId) {
     this.activePipelineId = pipelineId;
+    ['corporate', 'ngo', 'grants', 'master'].forEach(p => {
+      const el = document.getElementById(`pipe-pill-${p}`);
+      if (!el) return;
+      if (p === pipelineId) {
+        let colorClass = 'text-blue-700 font-bold';
+        if (p === 'ngo') colorClass = 'text-emerald-700 font-bold';
+        if (p === 'grants') colorClass = 'text-purple-700 font-bold';
+        if (p === 'master') colorClass = 'text-teal-800 font-bold';
+        el.className = `pipe-pill px-3 py-1.5 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5`;
+      } else {
+        el.className = 'pipe-pill px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5';
+      }
+    });
+
     this.deals = await API.getDeals(pipelineId, this.filterOwner);
     this.renderBoard();
   },
@@ -249,27 +263,49 @@ const App = {
 
   renderBoard() {
     const filtered = this.getFilteredDeals();
-    const totalSum = filtered.reduce((acc, d) => acc + d.amount, 0);
-    document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Leads`;
-    document.getElementById('pipeline-deals-sum').textContent = `${filtered.length} Active`;
+    document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Initiatives`;
+    
+    let pipelineName = 'Corporate Outreach';
+    if (this.activePipelineId === 'ngo') pipelineName = 'NGO Implementation Partners';
+    else if (this.activePipelineId === 'grants') pipelineName = 'Grants / Fellowship Tracker';
+    else if (this.activePipelineId === 'master') pipelineName = 'Master View (All Pipelines)';
+
+    document.getElementById('pipeline-deals-sum').textContent = pipelineName;
     document.getElementById('badge-deals').textContent = this.deals.length;
 
-    const stages = this.activePipelineId === 'master' 
-      ? this.stages 
-      : this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a,b) => a.stage_order - b.stage_order);
+    let stages = [];
+    const isMaster = this.activePipelineId === 'master';
+
+    if (isMaster) {
+      stages = [
+        { id: 'master_1', name: '1. Identified / Prospect', color: '#64748b', stage_type: 'open', match_orders: [1] },
+        { id: 'master_2', name: '2. Pitch / Initial Outreach', color: '#0ea5e9', stage_type: 'open', match_orders: [2] },
+        { id: 'master_3', name: '3. Alignment & Synergy Calls', color: '#8b5cf6', stage_type: 'open', match_orders: [3, 4] },
+        { id: 'master_4', name: '4. Due Diligence / MoU / RFP', color: '#ec4899', stage_type: 'open', match_orders: [5] },
+        { id: 'master_5', name: '5. Partner Secured / Awarded', color: '#10b981', stage_type: 'won', match_orders: [6] },
+        { id: 'master_6', name: '6. Dropped / Inactive', color: '#ef4444', stage_type: 'lost', match_orders: [7] },
+      ];
+    } else {
+      stages = this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a,b) => a.stage_order - b.stage_order);
+    }
 
     const container = document.getElementById('board-container');
     if (!container) return;
 
     container.innerHTML = stages.map(stage => {
-      const colDeals = filtered.filter(d => d.stage_id === stage.id);
+      const colDeals = isMaster
+        ? filtered.filter(d => {
+            const st = this.getStage(d.stage_id);
+            return stage.match_orders.includes(st.stage_order);
+          })
+        : filtered.filter(d => d.stage_id === stage.id);
 
       return `
-        <div class="kanban-col flex flex-col rounded-xl bg-slate-200/60 border border-slate-200" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
+        <div class="kanban-col flex flex-col rounded-xl bg-slate-200/60 border border-slate-200 min-w-[260px] max-w-[280px]" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
           <div class="p-3 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between sticky top-0 z-10 shadow-xs">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${stage.color}"></span>
-              <span class="font-semibold text-xs text-slate-800 truncate max-w-[130px]">${stage.name}</span>
+              <span class="font-semibold text-xs text-slate-800 truncate max-w-[150px]">${stage.name}</span>
               <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
             </div>
             <div class="flex items-center space-x-1">
@@ -284,6 +320,15 @@ const App = {
               const owner = this.getUser(d.owner_id);
               const isOverdue = d.closing_date < '2026-11-27' && stage.stage_type === 'open';
 
+              let pipeBadge = '';
+              if (d.pipeline_id === 'corporate') {
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">🏢 Corporate</span>`;
+              } else if (d.pipeline_id === 'ngo') {
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">🤝 NGO Partner</span>`;
+              } else if (d.pipeline_id === 'grants') {
+                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">📜 Grants/Fellowship</span>`;
+              }
+
               return `
                 <div
                   id="card-${d.id}"
@@ -292,9 +337,10 @@ const App = {
                   onclick="App.openRecordDetail('${d.id}')"
                   class="deal-card bg-white p-3 rounded-xl border border-slate-200 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
                 >
-                  ${this.activePipelineId === 'master' ? `
-                    <div class="mb-1"><span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded ${d.pipeline_id === 'outreach' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}">${d.pipeline_id}</span></div>
-                  ` : ''}
+                  <div class="mb-1.5 flex items-center justify-between">
+                    ${pipeBadge}
+                    <span class="text-[9px] font-medium text-slate-400">${d.source || 'Outreach'}</span>
+                  </div>
                   <div class="font-semibold text-xs text-slate-900 leading-snug line-clamp-2">${d.title}</div>
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
                     <span class="font-medium text-slate-700">${company.name}</span>
@@ -326,9 +372,14 @@ const App = {
         const ct = this.getContact(d.contact_id);
         const owner = this.getUser(d.owner_id);
 
+        let pipeLabel = d.pipeline_id === 'corporate' ? 'Corporate' : (d.pipeline_id === 'ngo' ? 'NGO Partner' : 'Grants');
+
         return `
           <tr class="hover:bg-slate-50 transition">
-            <td class="py-2.5 px-3 font-semibold text-slate-900 cursor-pointer hover:text-teal-600" onclick="App.openRecordDetail('${d.id}')">${d.title}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-900 cursor-pointer hover:text-teal-600" onclick="App.openRecordDetail('${d.id}')">
+              <div>${d.title}</div>
+              <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
+            </td>
             <td class="py-2.5 px-3 text-slate-600">${comp.name} (${ct.first_name})</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
@@ -354,9 +405,31 @@ const App = {
     if (!this.draggedDealId) return;
 
     const deal = this.deals.find(d => d.id === this.draggedDealId);
-    if (!deal || deal.stage_id === targetStageId) return;
+    if (!deal) return;
 
-    const targetStage = this.stages.find(s => s.id === targetStageId);
+    let finalStageId = targetStageId;
+    if (targetStageId.startsWith('master_')) {
+      const orderMap = {
+        'master_1': 1,
+        'master_2': 2,
+        'master_3': 3,
+        'master_4': 5,
+        'master_5': 6,
+        'master_6': 7,
+      };
+      const desiredOrder = orderMap[targetStageId] || 1;
+      const matchedStage = this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_order === desiredOrder);
+      if (matchedStage) {
+        finalStageId = matchedStage.id;
+      }
+    }
+
+    if (deal.stage_id === finalStageId) {
+      this.draggedDealId = null;
+      return;
+    }
+
+    const targetStage = this.stages.find(s => s.id === finalStageId);
     if (!targetStage) return;
 
     if (targetStage.stage_type === 'won') {
@@ -373,7 +446,7 @@ const App = {
     }
 
     try {
-      await API.updateDeal(deal.id, { stage_id: targetStageId, probability: targetStage.probability });
+      await API.updateDeal(deal.id, { stage_id: finalStageId, probability: targetStage.probability });
       await this.refreshData();
       this.showToast(`Moved "${deal.title}" to ${targetStage.name}`);
     } catch (err) {
@@ -587,7 +660,8 @@ const App = {
 
     const funnelEl = document.getElementById('home-stage-funnel');
     if (funnelEl) {
-      const activeStages = this.stages.filter(s => s.pipeline_id === 'outreach' && s.stage_type === 'open');
+      const currentPipe = (this.activePipelineId && this.activePipelineId !== 'master') ? this.activePipelineId : 'corporate';
+      const activeStages = this.stages.filter(s => s.pipeline_id === currentPipe && s.stage_type === 'open');
       funnelEl.innerHTML = activeStages.map(st => {
         const stageDeals = openDeals.filter(d => d.stage_id === st.id);
         const pct = openDeals.length > 0 ? Math.round((stageDeals.length / openDeals.length) * 100) : 0;
@@ -744,7 +818,8 @@ const App = {
     const container = document.getElementById('reports-kpi-grid');
     if (!container) return;
     try {
-      const data = await API.getReports();
+      const pipe = (this.activePipelineId && this.activePipelineId !== 'master') ? this.activePipelineId : 'corporate';
+      const data = await API.getReports(pipe);
       container.innerHTML = `
         <div class="bg-white p-4 rounded-xl border border-slate-200">
           <div class="text-[10px] text-slate-400 uppercase font-semibold">Partner Organizations</div>
@@ -919,8 +994,10 @@ const App = {
     }
 
     // Pipeline & Stage
-    const currentPipe = (this.activePipelineId === 'master' ? 'outreach' : this.activePipelineId) || 'outreach';
-    document.getElementById('add-deal-pipeline').value = currentPipe;
+    let currentPipe = this.activePipelineId;
+    if (!currentPipe || currentPipe === 'master') currentPipe = 'corporate';
+    const pipeInput = document.getElementById('add-deal-pipeline');
+    if (pipeInput) pipeInput.value = currentPipe;
     this.updateAddDealStages(currentPipe, preselectedStageId);
 
     modal.classList.remove('hidden');
