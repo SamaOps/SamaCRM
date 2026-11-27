@@ -848,6 +848,16 @@ const App = {
     try {
       const data = await API.getOutreachHub(this.outreachFilterPeriod, this.outreachFilterChannel, this.outreachFilterMember);
 
+      // Date range label update
+      const dateLabel = document.getElementById('hub-date-range-label');
+      if (dateLabel) {
+        if (this.outreachFilterPeriod === 'today') dateLabel.textContent = 'Today · 27 Nov 2026';
+        else if (this.outreachFilterPeriod === '14days') dateLabel.textContent = 'Last 14 days · 14 Nov – 27 Nov 2026';
+        else if (this.outreachFilterPeriod === '30days') dateLabel.textContent = 'Last 30 days · 29 Oct – 27 Nov 2026';
+        else if (this.outreachFilterPeriod === 'cycle') dateLabel.textContent = 'Current Sprint Cycle · 07 Nov – 27 Nov 2026';
+        else dateLabel.textContent = 'Last 7 days incl. today · 21 Nov – 27 Nov 2026';
+      }
+
       // 1. Hero KPI Cards
       const sentEl = document.getElementById('hub-kpi-sent');
       if (sentEl) sentEl.textContent = data.kpis.messages_sent.toLocaleString();
