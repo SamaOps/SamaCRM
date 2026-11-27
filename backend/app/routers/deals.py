@@ -45,12 +45,33 @@ def get_deal(deal_id: str):
 @router.post("")
 def create_deal(payload: DealCreate):
     with get_db() as conn:
+        company_id = payload.company_id
+        if company_id:
+            existing_c = conn.execute("SELECT id FROM companies WHERE id = ?", (company_id,)).fetchone()
+            if not existing_c:
+                name_match = conn.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (company_id.strip(),)).fetchone()
+                if name_match:
+                    company_id = name_match["id"]
+                else:
+                    new_cid = f"c_{uuid.uuid4().hex[:6]}"
+                    conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (new_cid, company_id.strip(), payload.owner_id))
+                    company_id = new_cid
+
+        contact_id = payload.contact_id
+        if contact_id and not conn.execute("SELECT id FROM contacts WHERE id = ?", (contact_id,)).fetchone():
+            name_parts = contact_id.strip().split(" ", 1)
+            first_n = name_parts[0]
+            last_n = name_parts[1] if len(name_parts) > 1 else ""
+            new_ctid = f"ct_{uuid.uuid4().hex[:6]}"
+            conn.execute("INSERT INTO contacts (id, first_name, last_name, company_id, owner_id) VALUES (?, ?, ?, ?, ?)", (new_ctid, first_n, last_n, company_id, payload.owner_id))
+            contact_id = new_ctid
+
         deal_id = f"d_{uuid.uuid4().hex[:6]}"
         conn.execute("""
             INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date, owner_id, source, tags)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            deal_id, payload.title, payload.contact_id, payload.company_id,
+            deal_id, payload.title, contact_id, company_id,
             payload.pipeline_id, payload.stage_id, payload.amount, payload.currency,
             payload.probability, payload.closing_date, payload.owner_id, payload.source,
             json.dumps(payload.tags)

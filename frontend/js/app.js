@@ -204,8 +204,18 @@ const App = {
     this.viewMode = mode;
     document.getElementById('board-container')?.classList.toggle('hidden', mode !== 'board');
     document.getElementById('list-container')?.classList.toggle('hidden', mode !== 'list');
-    document.getElementById('view-mode-board').className = mode === 'board' ? 'p-1 rounded bg-white shadow-xs text-teal-600' : 'p-1 rounded text-slate-500';
-    document.getElementById('view-mode-list').className = mode === 'list' ? 'p-1 rounded bg-white shadow-xs text-teal-600' : 'p-1 rounded text-slate-500';
+    const bBtn = document.getElementById('view-mode-board');
+    const lBtn = document.getElementById('view-mode-list');
+    if (bBtn) {
+      bBtn.className = mode === 'board' 
+        ? 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-700 font-bold transition' 
+        : 'px-2.5 py-1 rounded text-slate-500 hover:text-slate-700 font-medium transition';
+    }
+    if (lBtn) {
+      lBtn.className = mode === 'list' 
+        ? 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-700 font-bold transition' 
+        : 'px-2.5 py-1 rounded text-slate-500 hover:text-slate-700 font-medium transition';
+    }
     this.renderBoard();
   },
 
@@ -253,7 +263,6 @@ const App = {
 
     container.innerHTML = stages.map(stage => {
       const colDeals = filtered.filter(d => d.stage_id === stage.id);
-      const colSum = colDeals.reduce((sum, d) => sum + d.amount, 0);
 
       return `
         <div class="kanban-col flex flex-col rounded-xl bg-slate-200/60 border border-slate-200" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
@@ -264,7 +273,7 @@ const App = {
               <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
             </div>
             <div class="flex items-center space-x-1">
-              <button onclick="App.openAddDealModal('${stage.id}')" title="Add deal to ${stage.name}" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
+              <button onclick="App.openAddDealModal('${stage.id}')" title="Add lead to ${stage.name}" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
             </div>
           </div>
 
@@ -293,9 +302,9 @@ const App = {
                     <span class="truncate">${contact.first_name} ${contact.last_name}</span>
                   </div>
                   <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <div class="font-bold text-xs text-slate-900">${d.currency || '$'}${d.amount.toLocaleString()}</div>
+                    <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60 px-2 py-0.5 rounded truncate max-w-[130px]">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
                     <div class="flex items-center space-x-2">
-                      <span class="text-[10px] font-medium ${isOverdue ? 'text-red-600 bg-red-50 px-1.5 py-0.2 rounded font-bold' : 'text-slate-400'}">${d.closing_date.slice(5)}</span>
+                      <span class="text-[10px] font-medium ${isOverdue ? 'text-red-600 bg-red-50 px-1.5 py-0.2 rounded font-bold' : 'text-slate-400'}">${d.closing_date ? d.closing_date.slice(5) : 'Ongoing'}</span>
                       <img src="${owner.avatar}" title="Owner: ${owner.name}" class="w-5 h-5 rounded-full object-cover border border-slate-200" />
                     </div>
                   </div>
@@ -322,7 +331,7 @@ const App = {
             <td class="py-2.5 px-3 font-semibold text-slate-900 cursor-pointer hover:text-teal-600" onclick="App.openRecordDetail('${d.id}')">${d.title}</td>
             <td class="py-2.5 px-3 text-slate-600">${comp.name} (${ct.first_name})</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
-            <td class="py-2.5 px-3 font-bold">${d.currency || '$'}${d.amount.toLocaleString()}</td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
             <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
             <td class="py-2.5 px-3 text-slate-700">${owner.name}</td>
             <td class="py-2.5 px-3 text-right">
@@ -424,7 +433,7 @@ const App = {
     document.getElementById('slideover-title').textContent = deal.title;
     document.getElementById('slideover-title-sub').textContent = comp.name;
     document.getElementById('slideover-meta').textContent = `${comp.name} • ${ct.first_name} ${ct.last_name} (${ct.title || 'Lead'})`;
-    document.getElementById('slideover-amount').textContent = `${deal.currency || '$'}${deal.amount.toLocaleString()}`;
+    document.getElementById('slideover-amount').textContent = (deal.tags && deal.tags[0]) || 'Outreach Lead';
     document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date}`;
 
     // Chevrons
@@ -662,10 +671,9 @@ const App = {
             </div>
             <span class="text-[10px] bg-slate-200 px-2 py-0.5 rounded font-medium">${co.industry || 'Tech'}</span>
           </div>
-          <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-center text-xs">
-            <div><div class="text-[10px] text-slate-400">Contacts</div><div class="font-bold">${lContacts.length}</div></div>
-            <div><div class="text-[10px] text-slate-400">Deals</div><div class="font-bold">${lDeals.length}</div></div>
-            <div><div class="text-[10px] text-slate-400">Pipeline</div><div class="font-bold text-teal-600">$${sum > 1000 ? (sum/1000).toFixed(0)+'k' : sum}</div></div>
+          <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-2 text-center text-xs">
+            <div><div class="text-[10px] text-slate-400">Key Contacts</div><div class="font-bold text-slate-800">${lContacts.length}</div></div>
+            <div><div class="text-[10px] text-slate-400">Initiatives</div><div class="font-bold text-teal-700">${lDeals.length}</div></div>
           </div>
         </div>
       `;
@@ -738,25 +746,70 @@ const App = {
     try {
       const data = await API.getReports();
       container.innerHTML = `
-        <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Revenue Won</div><div class="text-2xl font-bold text-emerald-600 mt-1">$${data.won_revenue.toLocaleString()}</div></div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Active Pipeline</div><div class="text-2xl font-bold text-teal-600 mt-1">$${data.active_pipeline.toLocaleString()}</div></div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Win Ratio</div><div class="text-2xl font-bold text-indigo-600 mt-1">${data.win_ratio}%</div></div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Open Deals</div><div class="text-2xl font-bold text-slate-800 mt-1">${data.open_count}</div></div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Partner Organizations</div>
+          <div class="text-2xl font-bold text-teal-700 mt-1">${data.total_organizations || 0}</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Active Initiatives</div>
+          <div class="text-2xl font-bold text-teal-600 mt-1">${data.active_initiatives || 0}</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Meetings Scheduled</div>
+          <div class="text-2xl font-bold text-indigo-600 mt-1">${data.meetings_scheduled || 0}</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Outreach Touches</div>
+          <div class="text-2xl font-bold text-slate-800 mt-1">${data.total_touches || 0}</div>
+        </div>
       `;
 
       const funnel = document.getElementById('reports-funnel-bars');
-      if (funnel) {
+      if (funnel && data.stages_breakdown) {
+        const maxCount = Math.max(...data.stages_breakdown.map(s => s.deal_count), 1);
         funnel.innerHTML = data.stages_breakdown.map(st => {
-          const pct = Math.min(100, Math.max(10, (st.total_amount / 150000) * 100));
+          const pct = Math.max(8, (st.deal_count / maxCount) * 100);
           return `
             <div>
-              <div class="flex justify-between text-[11px] mb-1"><span class="font-semibold text-slate-700">${st.name}</span><span class="font-bold">$${st.total_amount.toLocaleString()}</span></div>
-              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden"><div class="h-2.5 rounded-full" style="width: ${pct}%; background-color: ${st.color}"></div></div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="font-semibold text-slate-700 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full" style="background-color: ${st.color}"></span>
+                  ${st.name}
+                </span>
+                <span class="font-bold text-slate-800">${st.deal_count} ${st.deal_count === 1 ? 'initiative' : 'initiatives'}</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div class="h-2.5 rounded-full" style="width: ${st.deal_count > 0 ? pct : 3}%; background-color: ${st.color}"></div>
+              </div>
             </div>
           `;
         }).join('');
       }
-    } catch (e) {}
+
+      const channels = document.getElementById('reports-channel-bars');
+      if (channels && data.channel_counts) {
+        const total = data.total_touches || 1;
+        const list = Array.isArray(data.channel_counts)
+          ? data.channel_counts
+          : Object.entries(data.channel_counts).map(([channel, count]) => ({ channel, count }));
+        channels.innerHTML = list.map(c => {
+          const pct = Math.round((c.count / total) * 100);
+          return `
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="font-semibold text-slate-700">${c.channel}</span>
+                <span class="font-bold text-slate-800">${c.count} touches (${pct}%)</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div class="h-2 rounded-full bg-teal-600" style="width: ${Math.max(pct, 5)}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    } catch (e) {
+      console.error('Error rendering reports:', e);
+    }
   },
 
   // Outreach Modal
@@ -808,13 +861,39 @@ const App = {
   },
 
   // Modals: Add Deal
+  isNewOrgMode: false,
+  toggleNewOrgInput() {
+    this.isNewOrgMode = !this.isNewOrgMode;
+    const selBox = document.getElementById('org-select-container');
+    const custBox = document.getElementById('org-custom-container');
+    const btn = document.getElementById('toggle-new-org-btn');
+    if (this.isNewOrgMode) {
+      selBox?.classList.add('hidden');
+      custBox?.classList.remove('hidden');
+      if (btn) btn.textContent = '← Select Existing';
+      document.getElementById('add-deal-company-custom')?.focus();
+    } else {
+      selBox?.classList.remove('hidden');
+      custBox?.classList.add('hidden');
+      if (btn) btn.textContent = '+ New Org';
+    }
+  },
+
   openAddDealModal(preselectedStageId) {
     const modal = document.getElementById('modal-add-deal');
     if (!modal) return;
 
     // Reset inputs
+    this.isNewOrgMode = false;
+    document.getElementById('org-select-container')?.classList.remove('hidden');
+    document.getElementById('org-custom-container')?.classList.add('hidden');
+    const toggleBtn = document.getElementById('toggle-new-org-btn');
+    if (toggleBtn) toggleBtn.textContent = '+ New Org';
+
+    const customInput = document.getElementById('add-deal-company-custom');
+    if (customInput) customInput.value = '';
+
     document.getElementById('add-deal-title').value = '';
-    document.getElementById('add-deal-amount').value = '15000';
     document.getElementById('add-deal-closing').value = '2026-12-15';
 
     // Populate Company dropdown
@@ -864,17 +943,29 @@ const App = {
   async submitAddDeal() {
     const title = document.getElementById('add-deal-title').value.trim();
     if (!title) {
-      this.showToast('Please enter a deal title', null, true);
+      this.showToast('Please enter an initiative title', null, true);
       return;
     }
-    const companyId = document.getElementById('add-deal-company').value || null;
-    const contactId = document.getElementById('add-deal-contact').value || null;
-    const pipelineId = document.getElementById('add-deal-pipeline').value;
-    const stageId = document.getElementById('add-deal-stage').value;
-    const amount = parseFloat(document.getElementById('add-deal-amount').value) || 0;
-    const closingDate = document.getElementById('add-deal-closing').value || '2026-12-15';
-    const ownerId = document.getElementById('add-deal-owner').value;
-    const source = document.getElementById('add-deal-source').value;
+
+    let companyId = null;
+    if (this.isNewOrgMode) {
+      const customName = document.getElementById('add-deal-company-custom')?.value.trim();
+      if (!customName) {
+        this.showToast('Please enter the partner organization name', null, true);
+        return;
+      }
+      companyId = customName;
+    } else {
+      companyId = document.getElementById('add-deal-company')?.value || null;
+    }
+
+    const contactId = document.getElementById('add-deal-contact')?.value || null;
+    const pipelineId = document.getElementById('add-deal-pipeline')?.value || 'outreach';
+    const stageId = document.getElementById('add-deal-stage')?.value;
+    const programArea = document.getElementById('add-deal-program-area')?.value || 'General Outreach';
+    const closingDate = document.getElementById('add-deal-closing')?.value || '2026-12-15';
+    const ownerId = document.getElementById('add-deal-owner')?.value || (this.currentUser?.id || 'u1');
+    const source = document.getElementById('add-deal-source')?.value || 'Outreach';
 
     const stageObj = this.getStage(stageId);
 
@@ -885,19 +976,19 @@ const App = {
         contact_id: contactId,
         pipeline_id: pipelineId,
         stage_id: stageId,
-        amount,
-        currency: '$',
+        amount: 0,
+        currency: '',
         probability: stageObj.probability || 10,
         closing_date: closingDate,
         owner_id: ownerId,
         source,
-        tags: ['Outreach']
+        tags: [programArea]
       });
       this.closeAddDealModal();
       await this.refreshData();
-      this.showToast(`✨ Successfully created deal "${title}"`);
+      this.showToast(`✨ Created initiative "${title}"`);
     } catch (e) {
-      this.showToast(`Failed to create deal: ${e.message}`, null, true);
+      this.showToast(`Failed to create initiative: ${e.message}`, null, true);
     }
   },
 
@@ -985,7 +1076,7 @@ const App = {
     const matches = [];
     this.deals.forEach(d => {
       if (d.title.toLowerCase().includes(q)) {
-        matches.push({ type: 'Deal', title: d.title, sub: `$${d.amount.toLocaleString()}`, action: () => { App.closeCmdK(); App.openRecordDetail(d.id); } });
+        matches.push({ type: 'Initiative', title: d.title, sub: (d.tags && d.tags[0]) || 'Outreach', action: () => { App.closeCmdK(); App.openRecordDetail(d.id); } });
       }
     });
     this.contacts.forEach(c => {

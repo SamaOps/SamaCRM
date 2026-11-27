@@ -7,7 +7,7 @@ router = APIRouter(prefix="/api/reports", tags=["Reports"])
 def get_metrics():
     with get_db() as conn:
         deals = conn.execute("""
-            SELECT d.amount, d.stage_id, s.stage_type, s.name as stage_name, s.color
+            SELECT d.id, d.title, d.stage_id, s.stage_type, s.name as stage_name, s.color
             FROM deals d
             LEFT JOIN stages s ON d.stage_id = s.id
         """).fetchall()
@@ -15,21 +15,23 @@ def get_metrics():
         won = [d for d in deals if d["stage_type"] == "won"]
         lost = [d for d in deals if d["stage_type"] == "lost"]
         open_deals = [d for d in deals if d["stage_type"] == "open"]
+        meetings = [d for d in deals if "meeting" in (d["stage_name"] or "").lower() or "discovery" in (d["stage_name"] or "").lower()]
 
-        won_sum = sum(d["amount"] for d in won)
-        open_sum = sum(d["amount"] for d in open_deals)
-        lost_sum = sum(d["amount"] for d in lost)
+        total_companies = conn.execute("SELECT COUNT(*) as c FROM companies").fetchone()["c"]
+        total_contacts = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
+        total_touches = conn.execute("SELECT COUNT(*) as c FROM touchpoints").fetchone()["c"]
 
         # Touches by channel
         channel_counts = conn.execute("""
             SELECT channel, COUNT(*) as count
             FROM touchpoints
             GROUP BY channel
+            ORDER BY count DESC
         """).fetchall()
 
-        # Deals by stage
+        # Initiatives by stage
         stages_breakdown = conn.execute("""
-            SELECT s.name, s.color, COUNT(d.id) as deal_count, COALESCE(SUM(d.amount), 0) as total_amount
+            SELECT s.name, s.color, s.stage_type, COUNT(d.id) as deal_count
             FROM stages s
             LEFT JOIN deals d ON s.id = d.stage_id
             WHERE s.pipeline_id = 'outreach'
@@ -37,14 +39,23 @@ def get_metrics():
             ORDER BY s.stage_order ASC
         """).fetchall()
 
+        # Calculate response / engagement rate
+        replied_or_met = [d for d in deals if (d["stage_name"] or "").lower() in ["replied", "meeting scheduled", "proposal sent", "won"]]
+        response_rate = round((len(replied_or_met) / (len(deals) or 1)) * 100) if deals else 0
+
         return {
-            "won_revenue": won_sum,
-            "active_pipeline": open_sum,
-            "lost_value": lost_sum,
-            "won_count": len(won),
-            "lost_count": len(lost),
+            "total_organizations": total_companies,
+            "total_contacts": total_contacts,
+            "active_initiatives": len(open_deals),
+            "meetings_scheduled": len(meetings),
+            "total_touches": total_touches,
+            "response_rate": response_rate,
+            "partnered_count": len(won),
             "open_count": len(open_deals),
-            "win_ratio": round((len(won) / (len(won) + len(lost) or 1)) * 100),
-            "channel_counts": channel_counts,
-            "stages_breakdown": stages_breakdown
+            "channel_counts": [dict(c) for c in channel_counts],
+            "stages_breakdown": [dict(s) for s in stages_breakdown],
+            # Legacy keys kept for safety
+            "won_revenue": 0,
+            "active_pipeline": 0,
+            "win_ratio": response_rate
         }

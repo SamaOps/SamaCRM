@@ -34,46 +34,46 @@ def populate_seed_data(conn):
     ]
     conn.executemany("INSERT INTO stages (id, pipeline_id, name, color, probability, stage_order, stage_type) VALUES (?, ?, ?, ?, ?, ?, ?)", stages)
 
-    # 4. Companies (Just 2 clean samples)
+    # 4. Companies (Partner Organizations / Foundations)
     companies = [
-        ('c1', 'Acme Health Solutions', 'https://acmehealth.io', 'HealthTech', '50-200', 'San Francisco, CA', 'u1', json.dumps(['Enterprise', 'High-Priority'])),
-        ('c2', 'Vertex AI Corp', 'https://vertexai.com', 'Artificial Intelligence', '20-50', 'Austin, TX', 'u1', json.dumps(['AI/SaaS', 'Outreach-Lead'])),
+        ('c1', 'Acme Health Foundation', 'https://acmehealth.io', 'Health & Community', '50-200', 'San Francisco, CA', 'u1', json.dumps(['Foundation', 'Health-Equity'])),
+        ('c2', 'Vertex AI Alliance', 'https://vertexai.com', 'Education & Tech Access', '20-50', 'Austin, TX', 'u1', json.dumps(['Partner-NGO', 'Youth-Skills'])),
     ]
     conn.executemany("INSERT INTO companies (id, name, website, industry, size, location, owner_id, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", companies)
 
-    # 5. Contacts (Just 2 clean samples)
+    # 5. Contacts (Outreach Leaders)
     contacts = [
-        ('ct1', 'Elena', 'Rostova', 'elena@acmehealth.io', '+1-415-555-0192', '+14155550192', 'https://linkedin.com/in/elena-rostova', 'VP of Growth', 'c1', 'Cold LinkedIn', 'u1', 'Meeting Scheduled', json.dumps(['Decision Maker', 'VIP']), 3, '2026-11-26'),
-        ('ct2', 'Marcus', 'Chen', 'marcus@vertexai.com', '+1-512-555-0144', '+15125550144', 'https://linkedin.com/in/marcus-chen', 'Head of Outreach', 'c2', 'Cold Email', 'u1', 'Contacted', json.dumps(['Technical Lead']), 1, '2026-11-27'),
+        ('ct1', 'Elena', 'Rostova', 'elena@acmehealth.io', '+1-415-555-0192', '+14155550192', 'https://linkedin.com/in/elena-rostova', 'Director of Partnerships', 'c1', 'Cold LinkedIn', 'u1', 'Meeting Scheduled', json.dumps(['Partner Lead', 'VIP']), 3, '2026-11-26'),
+        ('ct2', 'Marcus', 'Chen', 'marcus@vertexai.com', '+1-512-555-0144', '+15125550144', 'https://linkedin.com/in/marcus-chen', 'Head of Community Outreach', 'c2', 'Cold Email', 'u1', 'Contacted', json.dumps(['Program Lead']), 1, '2026-11-27'),
     ]
     conn.executemany("INSERT INTO contacts (id, first_name, last_name, email, phone, whatsapp, linkedin, title, company_id, source, owner_id, status, tags, outreach_touches, last_contacted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", contacts)
 
-    # 6. Deals (Just 2 clean samples)
+    # 6. Deals (Outreach Initiatives)
     deals = [
-        ('d1', 'Acme Health - Enterprise Outbound Sprint', 'ct1', 'c1', 'outreach', 's4', 25000, '$', 70, '2026-12-15', 'u1', 'Cold LinkedIn', None, None, json.dumps(['HealthTech', 'Q4-Sprint'])),
-        ('d2', 'Vertex AI - Multi-Channel SDR Pod', 'ct2', 'c2', 'outreach', 's2', 15000, '$', 25, '2026-12-20', 'u1', 'Cold Email', None, None, json.dumps(['AI', 'New-Outreach'])),
+        ('d1', 'Acme Health - Community Health Outreach Sprint', 'ct1', 'c1', 'outreach', 's4', 0, '', 70, '2026-12-15', 'u1', 'Cold LinkedIn', None, None, json.dumps(['Health Equity', 'Community-Sprint'])),
+        ('d2', 'Vertex AI - Youth Tech Mentorship Initiative', 'ct2', 'c2', 'outreach', 's2', 0, '', 25, '2026-12-20', 'u1', 'Cold Email', None, None, json.dumps(['Youth Skills', 'Education'])),
     ]
     conn.executemany("INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date, owner_id, source, lost_reason, lost_note, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", deals)
 
-    # 7. Products
+    # 7. Products (Outreach Service Programs)
     products = [
-        ('prd1', 'Outreach Starter Pod', 2500, 'Dedicated SDR, 500 verified prospects/mo, 3-touch sequence'),
-        ('prd2', 'Dedicated SDR Growth Pod', 7500, 'Full-time SDR + copywriter, multi-channel (Email, LinkedIn, Calls)'),
-        ('prd3', 'Enterprise Scale Outreach', 15000, '3 SDRs, custom AI research agents, TAM enrichment, CRM bi-directional sync'),
+        ('prd1', 'Community Outreach Pod', 0, 'Volunteer & community partner mobilization sequence'),
+        ('prd2', 'Institutional Grant Initiative', 0, 'Foundation and grant outreach cadence'),
+        ('prd3', 'Youth Empowerment Program', 0, 'Workshops and youth skills partnership framework'),
     ]
     conn.executemany("INSERT INTO products (id, name, price, description) VALUES (?, ?, ?, ?)", products)
 
     # 8. Touchpoints (2 clean sample touchpoints)
     touchpoints = [
-        ('tp1', 'ct1', 'd1', 'Meeting', 'Received', 'Meeting booked', 'Introductory discovery call completed. Elena agreed to demo meeting for Thursday 2 PM.', 'u1', '2026-11-26 14:00'),
-        ('tp2', 'ct2', 'd2', 'Email', 'Sent', 'Replied', 'Initial cold outreach sent regarding outbound pod scaling. Marcus replied requesting case studies.', 'u1', '2026-11-27 10:15'),
+        ('tp1', 'ct1', 'd1', 'Meeting', 'Received', 'Meeting booked', 'Partnership discovery call completed. Elena agreed to community pilot review meeting for Thursday 2 PM.', 'u1', '2026-11-26 14:00'),
+        ('tp2', 'ct2', 'd2', 'Email', 'Sent', 'Replied', 'Initial outreach sent regarding youth skills alliance. Marcus replied requesting pilot scope document.', 'u1', '2026-11-27 10:15'),
     ]
     conn.executemany("INSERT INTO touchpoints (id, contact_id, deal_id, channel, direction, outcome, note, user_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", touchpoints)
 
     # 9. Tasks (2 clean follow-up tasks)
     tasks = [
-        ('tsk1', 'Send demo calendar invite & prep doc to Elena Rostova', '2026-11-27', 'High', 'Pending', 'u1', 'deal', 'd1', '2026-11-27 15:00'),
-        ('tsk2', 'Follow up with Marcus Chen with healthtech case studies', '2026-11-28', 'Medium', 'Pending', 'u1', 'deal', 'd2', '2026-11-28 11:00'),
+        ('tsk1', 'Send community pilot agenda & briefing doc to Elena Rostova', '2026-11-27', 'High', 'Pending', 'u1', 'deal', 'd1', '2026-11-27 15:00'),
+        ('tsk2', 'Follow up with Marcus Chen with youth skills framework document', '2026-11-28', 'Medium', 'Pending', 'u1', 'deal', 'd2', '2026-11-28 11:00'),
     ]
     conn.executemany("INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id, reminder_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks)
 
