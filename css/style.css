@@ -1,0 +1,55 @@
+/* Sama CRM Style Definition */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+* { box-sizing: border-box; }
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  margin: 0;
+  padding: 0;
+  background-color: #f8fafc;
+  color: #1e293b;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-container { display: flex; height: 100vh; overflow: hidden; flex-direction: column; }
+.main-body { display: flex; flex: 1; overflow: hidden; }
+
+/* Custom Scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* Kanban Columns */
+.kanban-col {
+  min-width: 280px;
+  max-width: 310px;
+  flex-shrink: 0;
+}
+.deal-card {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.deal-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1);
+}
+.deal-card.dragging {
+  opacity: 0.4;
+}
+
+/* Chevrons */
+.chevron-step {
+  position: relative;
+  padding-left: 18px;
+  padding-right: 12px;
+  clip-path: polygon(0% 0%, calc(100% - 10px) 0%, 100% 50%, calc(100% - 10px) 100%, 0% 100%, 10px 50%);
+}
+.chevron-step:first-child {
+  padding-left: 12px;
+  clip-path: polygon(0% 0%, calc(100% - 10px) 0%, 100% 50%, calc(100% - 10px) 100%, 0% 100%);
+}
+
+.modal-backdrop {
+  background-color: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+}
