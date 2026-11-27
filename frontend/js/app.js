@@ -1069,12 +1069,32 @@ const App = {
     if (this.isNewContactMode) {
       selBox?.classList.add('hidden');
       custBox?.classList.remove('hidden');
-      if (btn) btn.textContent = '← Select Existing';
+      if (btn) btn.innerHTML = '<span>← Select Existing</span>';
       document.getElementById('add-deal-contact-custom')?.focus();
     } else {
       selBox?.classList.remove('hidden');
       custBox?.classList.add('hidden');
-      if (btn) btn.textContent = '+ New Contact';
+      if (btn) btn.innerHTML = '<span>+ New Contact</span>';
+    }
+  },
+
+  onOrgSelected(companyId) {
+    const ctSelect = document.getElementById('add-deal-contact');
+    if (!ctSelect) return;
+    if (!companyId) {
+      ctSelect.innerHTML = `<option value="">-- None / Select Contact --</option>` + 
+        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+      return;
+    }
+
+    const orgContacts = this.contacts.filter(c => c.company_id === companyId);
+    if (orgContacts.length > 0) {
+      ctSelect.innerHTML = orgContacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${c.title || 'Lead'})</option>`).join('') +
+        `<option value="">-- Or Select Another Contact --</option>` +
+        this.contacts.filter(c => c.company_id !== companyId).map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+    } else {
+      ctSelect.innerHTML = `<option value="">-- No existing contacts for this org --</option>` +
+        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
     }
   },
 
