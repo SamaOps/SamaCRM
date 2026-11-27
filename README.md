@@ -1,4 +1,4 @@
-# Sama CRM — End-to-End Dynamic CRM (Zoho Bigin Clone + Gemini 3.8 Flash)
+# Sama CRM - Outreach Tracker
 
 A dynamic pipeline-first CRM modeled on **Zoho Bigin**, with a modern FastAPI backend, SQLite persistent database (WAL mode), real-time REST API, and native **Google Gemini 3.8 Flash** RAG Copilot integration.
 

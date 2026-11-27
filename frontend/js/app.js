@@ -813,77 +813,214 @@ const App = {
     `;
   },
 
-  // Reports
-  async renderReports() {
-    const container = document.getElementById('reports-kpi-grid');
-    if (!container) return;
-    try {
-      const pipe = (this.activePipelineId && this.activePipelineId !== 'master') ? this.activePipelineId : 'corporate';
-      const data = await API.getReports(pipe);
-      container.innerHTML = `
-        <div class="bg-white p-4 rounded-xl border border-slate-200">
-          <div class="text-[10px] text-slate-400 uppercase font-semibold">Partner Organizations</div>
-          <div class="text-2xl font-bold text-teal-700 mt-1">${data.total_organizations || 0}</div>
-        </div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200">
-          <div class="text-[10px] text-slate-400 uppercase font-semibold">Active Initiatives</div>
-          <div class="text-2xl font-bold text-teal-600 mt-1">${data.active_initiatives || 0}</div>
-        </div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200">
-          <div class="text-[10px] text-slate-400 uppercase font-semibold">Meetings Scheduled</div>
-          <div class="text-2xl font-bold text-indigo-600 mt-1">${data.meetings_scheduled || 0}</div>
-        </div>
-        <div class="bg-white p-4 rounded-xl border border-slate-200">
-          <div class="text-[10px] text-slate-400 uppercase font-semibold">Outreach Touches</div>
-          <div class="text-2xl font-bold text-slate-800 mt-1">${data.total_touches || 0}</div>
-        </div>
-      `;
+  // Outreach Analytics Hub Filter
+  outreachFilterPeriod: '7days',
+  outreachFilterChannel: 'all',
+  outreachFilterMember: 'everyone',
 
-      const funnel = document.getElementById('reports-funnel-bars');
-      if (funnel && data.stages_breakdown) {
-        const maxCount = Math.max(...data.stages_breakdown.map(s => s.deal_count), 1);
-        funnel.innerHTML = data.stages_breakdown.map(st => {
-          const pct = Math.max(8, (st.deal_count / maxCount) * 100);
+  setOutreachFilter(type, value) {
+    if (type === 'period') {
+      this.outreachFilterPeriod = value;
+      document.querySelectorAll('.outreach-filter-period').forEach(btn => {
+        if (btn.getAttribute('onclick').includes(`'${value}'`)) {
+          btn.className = 'outreach-filter-period px-3 py-1 rounded-full text-xs font-semibold bg-teal-800 text-white shadow-xs transition';
+        } else {
+          btn.className = 'outreach-filter-period px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+        }
+      });
+    } else if (type === 'channel') {
+      this.outreachFilterChannel = value;
+      document.querySelectorAll('.outreach-filter-channel').forEach(btn => {
+        if (btn.getAttribute('onclick').includes(`'${value}'`)) {
+          btn.className = 'outreach-filter-channel px-3 py-1 rounded-full text-xs font-semibold bg-teal-800 text-white shadow-xs transition';
+        } else {
+          btn.className = 'outreach-filter-channel px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+        }
+      });
+    } else if (type === 'member') {
+      this.outreachFilterMember = value;
+    }
+    this.renderReports();
+  },
+
+  // Reports (Sama Outreach Hub)
+  async renderReports() {
+    try {
+      const data = await API.getOutreachHub(this.outreachFilterPeriod, this.outreachFilterChannel, this.outreachFilterMember);
+
+      // 1. Hero KPI Cards
+      const sentEl = document.getElementById('hub-kpi-sent');
+      if (sentEl) sentEl.textContent = data.kpis.messages_sent.toLocaleString();
+      const repEl = document.getElementById('hub-kpi-replies');
+      if (repEl) repEl.textContent = data.kpis.replies.toLocaleString();
+      const posEl = document.getElementById('hub-kpi-positive');
+      if (posEl) posEl.textContent = data.kpis.positive_replies.toLocaleString();
+      const meetEl = document.getElementById('hub-kpi-meetings');
+      if (meetEl) meetEl.textContent = data.kpis.meetings_booked.toLocaleString();
+
+      // 2. Secondary Rates
+      const rRep = document.getElementById('hub-rate-reply');
+      if (rRep) rRep.textContent = `${data.rates.reply_rate}%`;
+      const rPos = document.getElementById('hub-rate-positive');
+      if (rPos) rPos.textContent = `${data.rates.positive_rate}%`;
+      const rMeet = document.getElementById('hub-rate-meeting');
+      if (rMeet) rMeet.textContent = `${data.rates.meeting_rate}%`;
+      const rPros = document.getElementById('hub-rate-prospects');
+      if (rPros) rPros.textContent = data.rates.prospects_contacted.toLocaleString();
+      const rFoll = document.getElementById('hub-rate-followups');
+      if (rFoll) rFoll.textContent = data.rates.follow_ups.toLocaleString();
+      const rMsgPros = document.getElementById('hub-rate-per-prospect');
+      if (rMsgPros) rMsgPros.textContent = data.rates.messages_per_prospect;
+
+      // 3. Funnel
+      const funnelContainer = document.getElementById('hub-funnel-container');
+      if (funnelContainer) {
+        funnelContainer.innerHTML = data.funnel.map(f => `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">${f.step}</span>
+              <span class="font-extrabold text-slate-900">${f.count}</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+              <div class="h-3 rounded-full transition-all duration-500" style="width: ${Math.max(f.pct_starting, 3)}%; background-color: ${f.color || '#10b981'};"></div>
+            </div>
+            <div class="text-[11px] text-slate-400 font-medium">${f.detail}</div>
+          </div>
+        `).join('');
+      }
+
+      // 4. Daily Activity Chart
+      const dailyChart = document.getElementById('hub-daily-chart');
+      if (dailyChart) {
+        dailyChart.innerHTML = data.daily_activity.map(d => {
+          if (d.off) {
+            return `
+              <div class="flex-1 flex flex-col items-center justify-end h-full px-1">
+                <div class="w-full h-36 bg-slate-100/80 rounded-xl flex items-center justify-center border border-dashed border-slate-200">
+                  <span class="text-[10px] text-slate-400 font-medium rotate-[-90deg]">Off</span>
+                </div>
+                <div class="text-[11px] text-slate-400 mt-2 font-medium">${d.day}</div>
+              </div>
+            `;
+          }
+          const maxSent = 200;
+          const sentHeight = Math.min(100, Math.round((d.sent / maxSent) * 100));
+          const repHeight = Math.min(80, Math.round((d.replies / 25) * 80));
           return `
-            <div>
-              <div class="flex justify-between text-[11px] mb-1">
-                <span class="font-semibold text-slate-700 flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full" style="background-color: ${st.color}"></span>
-                  ${st.name}
-                </span>
-                <span class="font-bold text-slate-800">${st.deal_count} ${st.deal_count === 1 ? 'initiative' : 'initiatives'}</span>
+            <div class="flex-1 flex flex-col items-center justify-end h-full px-1 group relative">
+              ${d.meetings > 0 ? `
+                <div class="mb-1 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold shadow-xs">
+                  ${d.meetings}
+                </div>
+              ` : ''}
+              <div class="w-full flex items-end justify-center space-x-1 h-36">
+                <div class="w-5 bg-blue-500 rounded-t-lg transition-all" style="height: ${sentHeight}%;" title="Sent: ${d.sent}"></div>
+                <div class="w-3 bg-amber-500 rounded-t-lg transition-all" style="height: ${repHeight}%;" title="Replies: ${d.replies}"></div>
               </div>
-              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                <div class="h-2.5 rounded-full" style="width: ${st.deal_count > 0 ? pct : 3}%; background-color: ${st.color}"></div>
-              </div>
+              <div class="text-[11px] text-slate-600 mt-2 font-bold">${d.day}</div>
             </div>
           `;
         }).join('');
       }
 
-      const channels = document.getElementById('reports-channel-bars');
-      if (channels && data.channel_counts) {
-        const total = data.total_touches || 1;
-        const list = Array.isArray(data.channel_counts)
-          ? data.channel_counts
-          : Object.entries(data.channel_counts).map(([channel, count]) => ({ channel, count }));
-        channels.innerHTML = list.map(c => {
-          const pct = Math.round((c.count / total) * 100);
+      // 5. Team Leaderboard
+      const leaderboardTbody = document.getElementById('hub-leaderboard-tbody');
+      if (leaderboardTbody) {
+        leaderboardTbody.innerHTML = data.leaderboard.map(u => `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-3 px-3">
+              <div class="flex items-center space-x-2">
+                <span class="font-bold text-slate-900">${u.name}</span>
+                ${u.tag ? `<span class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-1.5 py-0.2 rounded">${u.tag}</span>` : ''}
+              </div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${u.dept}</div>
+            </td>
+            <td class="py-3 px-3 text-slate-600 font-medium">${u.slots}</td>
+            <td class="py-3 px-3 text-slate-600 font-medium">${u.prospects}</td>
+            <td class="py-3 px-3 text-slate-800 font-bold">${u.sent}</td>
+            <td class="py-3 px-3 text-slate-800 font-bold">${u.replies}</td>
+            <td class="py-3 px-3 text-slate-700 font-medium">${u.positive}</td>
+            <td class="py-3 px-3 font-extrabold text-teal-800 bg-teal-50/50">${u.meetings}</td>
+            <td class="py-3 px-3 text-slate-600 font-medium">${u.followups}</td>
+            <td class="py-3 px-3 font-semibold text-slate-800">${u.reply_rate}%</td>
+            <td class="py-3 px-3 font-semibold text-slate-800">${u.meeting_rate}%</td>
+          </tr>
+        `).join('');
+      }
+
+      // 6. Channel Performance
+      const channelsTbody = document.getElementById('hub-channels-tbody');
+      if (channelsTbody) {
+        channelsTbody.innerHTML = data.channel_performance.map(c => `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-2.5 px-3 font-bold text-slate-900">${c.channel}</td>
+            <td class="py-2.5 px-3 text-slate-700">${c.sent}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.reply_rate}%</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.positive_rate}%</td>
+            <td class="py-2.5 px-3 font-bold text-teal-800">${c.meetings}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${c.meeting_rate}%</td>
+          </tr>
+        `).join('');
+      }
+
+      // 7. Best Time Heatmap
+      const heatmapContainer = document.getElementById('hub-timing-heatmap');
+      if (heatmapContainer) {
+        heatmapContainer.innerHTML = data.best_time_slots.map(s => {
+          let bgClass = 'bg-slate-50 border-slate-200 text-slate-700';
+          if (s.level === 1) bgClass = 'bg-emerald-50/70 border-emerald-200 text-emerald-900';
+          else if (s.level === 2) bgClass = 'bg-emerald-100 border-emerald-300 text-emerald-900 font-semibold';
+          else if (s.level === 3) bgClass = 'bg-emerald-500 border-emerald-600 text-white font-bold';
+          else if (s.level === 4) bgClass = 'bg-teal-900 border-teal-950 text-white font-extrabold shadow-sm';
+
           return `
-            <div>
-              <div class="flex justify-between text-[11px] mb-1">
-                <span class="font-semibold text-slate-700">${c.channel}</span>
-                <span class="font-bold text-slate-800">${c.count} touches (${pct}%)</span>
-              </div>
-              <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                <div class="h-2 rounded-full bg-teal-600" style="width: ${Math.max(pct, 5)}%"></div>
-              </div>
+            <div class="p-3 rounded-xl border ${bgClass} transition flex flex-col justify-between">
+              <div class="text-[10px] ${s.level >= 3 ? 'text-white/80' : 'text-slate-500'} font-medium truncate">${s.slot}</div>
+              <div class="text-lg font-bold mt-2">${s.rate}</div>
+              <div class="text-[10px] ${s.level >= 3 ? 'text-white/70' : 'text-slate-400'} mt-0.5">${s.stat}</div>
             </div>
           `;
         }).join('');
+      }
+
+      // 8. Campaigns Table
+      const campaignsTbody = document.getElementById('hub-campaigns-tbody');
+      if (campaignsTbody) {
+        campaignsTbody.innerHTML = data.campaigns.map(c => `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-2.5 px-3 font-bold text-slate-900">${c.campaign}</td>
+            <td class="py-2.5 px-3 text-slate-600">${c.people}</td>
+            <td class="py-2.5 px-3 text-slate-800 font-semibold">${c.sent}</td>
+            <td class="py-2.5 px-3 text-slate-800">${c.replies}</td>
+            <td class="py-2.5 px-3 font-bold text-teal-800">${c.meetings}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-900">${c.reply_rate}%</td>
+          </tr>
+        `).join('');
+      }
+
+      // 9. Blockers Container
+      const blockersContainer = document.getElementById('hub-blockers-container');
+      if (blockersContainer) {
+        blockersContainer.innerHTML = data.blockers.map(b => `
+          <div class="p-3 rounded-xl bg-amber-50/60 border-l-4 border-l-amber-500 border border-slate-200">
+            <div class="font-bold text-xs text-slate-900">${b.type}</div>
+            <div class="text-[11px] text-slate-500 mt-1">${b.author} · ${b.date} · ${b.channel}</div>
+          </div>
+        `).join('');
+      }
+
+      // 10. Smart Insights
+      const insightsContainer = document.getElementById('hub-insights-container');
+      if (insightsContainer) {
+        insightsContainer.innerHTML = data.insights.map(i => `
+          <div class="p-3 rounded-xl ${i.bg} border ${i.border} flex items-center space-x-3 text-xs ${i.text_color}">
+            <span class="w-5 h-5 rounded-full bg-white shadow-xs flex items-center justify-center font-bold text-xs shrink-0">${i.icon}</span>
+            <span class="font-medium">${i.text}</span>
+          </div>
+        `).join('');
       }
     } catch (e) {
-      console.error('Error rendering reports:', e);
+      console.error('Error rendering outreach hub:', e);
     }
   },
 
