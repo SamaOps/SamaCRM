@@ -1,0 +1,124 @@
+// API Client for Sama CRM Backend
+const API_BASE = '/api';
+
+const API = {
+  async req(endpoint, options = {}) {
+    try {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        headers: { 'Content-Type': 'application/json', ...options.headers },
+        ...options,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || 'Request failed');
+      }
+      return await res.json();
+    } catch (e) {
+      console.warn(`API Error [${endpoint}]:`, e);
+      throw e;
+    }
+  },
+
+  // Deals
+  getDeals(pipelineId = 'outreach', ownerId = 'all') {
+    return this.req(`/deals?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
+  },
+  getDeal(id) {
+    return this.req(`/deals/${id}`);
+  },
+  createDeal(data) {
+    return this.req('/deals', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updateDeal(id, data) {
+    return this.req(`/deals/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  deleteDeal(id) {
+    return this.req(`/deals/${id}`, { method: 'DELETE' });
+  },
+
+  // Contacts
+  getContacts(search = '', ownerId = 'all', unreached = false) {
+    return this.req(`/contacts?search=${encodeURIComponent(search)}&owner_id=${ownerId}&unreached=${unreached}`);
+  },
+  getContact(id) {
+    return this.req(`/contacts/${id}`);
+  },
+  createContact(data) {
+    return this.req('/contacts', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteContact(id) {
+    return this.req(`/contacts/${id}`, { method: 'DELETE' });
+  },
+
+  // Companies
+  getCompanies() {
+    return this.req('/companies');
+  },
+  createCompany(data) {
+    return this.req('/companies', { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  // Pipelines
+  getPipelines() {
+    return this.req('/pipelines');
+  },
+
+  // Activities & Touches
+  getTasks(status = '') {
+    return this.req(`/activities/tasks${status ? `?status=${status}` : ''}`);
+  },
+  createTask(data) {
+    return this.req('/activities/tasks', { method: 'POST', body: JSON.stringify(data) });
+  },
+  toggleTask(id) {
+    return this.req(`/activities/tasks/${id}/toggle`, { method: 'PATCH' });
+  },
+  getTouchpoints(dealId = '', contactId = '') {
+    const params = new URLSearchParams();
+    if (dealId) params.append('deal_id', dealId);
+    if (contactId) params.append('contact_id', contactId);
+    return this.req(`/activities/touchpoints?${params.toString()}`);
+  },
+  logTouchpoint(data) {
+    return this.req('/activities/touchpoints', { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  // Users
+  getUsers() {
+    return this.req('/users');
+  },
+  createUser(data) {
+    return this.req('/users', { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  // Reports
+  getReports() {
+    return this.req('/reports/metrics');
+  },
+
+  // AI Copilot (Gemini 3.8 Flash)
+  aiChat(query, contextRecordId = null, userId = 'u1') {
+    return this.req('/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ query, context_record_id: contextRecordId, user_id: userId })
+    });
+  },
+  aiDraftOutreach(contactId, dealId = null, channel = 'Email', tone = 'Professional', customInstructions = null) {
+    return this.req('/ai/draft-outreach', {
+      method: 'POST',
+      body: JSON.stringify({
+        contact_id: contactId,
+        deal_id: dealId,
+        channel,
+        tone,
+        custom_instructions: customInstructions
+      })
+    });
+  },
+  aiAnalyzeDeal(dealId) {
+    return this.req('/ai/analyze-deal', {
+      method: 'POST',
+      body: JSON.stringify({ deal_id: dealId })
+    });
+  }
+};

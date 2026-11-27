@@ -1,0 +1,2085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sama CRM | Pipeline-First Outreach</title>
+  <!-- Tailwind CSS CDN (Optional enhancement, pure fallback styles included) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              teal: { 50: '#f0fdfa', 100: '#ccfbf1', 500: '#14b8a6', 600: '#0d9488', 700: '#0f766e', 800: '#115e59' },
+              slate: { 50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 700: '#334155', 800: '#1e293b', 900: '#0f172a' }
+            }
+          }
+        }
+      };
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #f8fafc;
+      color: #1e293b;
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    /* Layout */
+    .app-container { display: flex; height: 100vh; overflow: hidden; flex-direction: column; }
+    .main-body { display: flex; flex: 1; overflow: hidden; }
+    
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Kanban Columns */
+    .kanban-col {
+      min-width: 280px;
+      max-width: 310px;
+      flex-shrink: 0;
+    }
+    .deal-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .deal-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1);
+    }
+    .deal-card.dragging {
+      opacity: 0.4;
+    }
+    .drag-over {
+      background-color: #f0fdfa !important;
+      border: 2px dashed #0d9488 !important;
+    }
+
+    /* Chevrons */
+    .chevron-step {
+      position: relative;
+      padding-left: 20px;
+      padding-right: 14px;
+      clip-path: polygon(0% 0%, calc(100% - 10px) 0%, 100% 50%, calc(100% - 10px) 100%, 0% 100%, 10px 50%);
+    }
+    .chevron-step:first-child {
+      padding-left: 12px;
+      clip-path: polygon(0% 0%, calc(100% - 10px) 0%, 100% 50%, calc(100% - 10px) 100%, 0% 100%);
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      background-color: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  
+  <div class="app-container">
+    
+    <!-- ======================================================== -->
+    <!-- TOP BAR (FIXED, BIGIN STYLE)                             -->
+    <!-- ======================================================== -->
+    <header class="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 z-30 select-none">
+      <!-- Left: Logo & Breadcrumb -->
+      <div class="flex items-center space-x-3">
+        <div class="w-8 h-8 rounded-lg bg-teal-600 flex items-center justify-center text-white shadow-xs font-bold text-base">
+          S
+        </div>
+        <div class="flex flex-col">
+          <div class="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+            Sama CRM
+            <span class="text-[10px] bg-teal-100 text-teal-800 font-semibold px-1.5 py-0.2 rounded uppercase">Phase 1</span>
+          </div>
+          <div id="module-breadcrumb" class="text-[11px] text-slate-500 capitalize">Pipelines</div>
+        </div>
+      </div>
+
+      <!-- Center: Global Search Bar -->
+      <div class="flex-1 max-w-md mx-6">
+        <button
+          onclick="App.openCmdK()"
+          class="w-full h-9 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded-lg px-3 flex items-center justify-between text-xs transition border border-transparent hover:border-slate-300"
+        >
+          <div class="flex items-center space-x-2">
+            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>Search contacts, companies, deals...</span>
+          </div>
+          <kbd class="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[10px] text-slate-400 font-mono">⌘K</kbd>
+        </button>
+      </div>
+
+      <!-- Right: Quick Create, Notifications, User Menu -->
+      <div class="flex items-center space-x-2 relative">
+        <!-- Quick Create Button -->
+        <div class="relative">
+          <button
+            onclick="App.toggleQuickCreate()"
+            class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            <span class="hidden sm:inline">Quick Create</span>
+          </button>
+          
+          <div id="quick-create-menu" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-xs">
+            <div class="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">New Record</div>
+            <button onclick="App.quickCreate('deal')" class="w-full text-left px-3 py-2 hover:bg-teal-50 flex items-center space-x-2 text-slate-700">
+              <span class="text-teal-600">●</span> <span>Deal / Opportunity</span>
+            </button>
+            <button onclick="App.quickCreate('contact')" class="w-full text-left px-3 py-2 hover:bg-teal-50 flex items-center space-x-2 text-slate-700">
+              <span class="text-teal-600">●</span> <span>Contact</span>
+            </button>
+            <button onclick="App.quickCreate('company')" class="w-full text-left px-3 py-2 hover:bg-teal-50 flex items-center space-x-2 text-slate-700">
+              <span class="text-teal-600">●</span> <span>Company</span>
+            </button>
+            <button onclick="App.quickCreate('task')" class="w-full text-left px-3 py-2 hover:bg-teal-50 flex items-center space-x-2 text-slate-700">
+              <span class="text-teal-600">●</span> <span>Follow-Up Task</span>
+            </button>
+            <button onclick="App.quickCreate('call')" class="w-full text-left px-3 py-2 hover:bg-teal-50 flex items-center space-x-2 text-slate-700">
+              <span class="text-teal-600">●</span> <span>Log Call</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Notifications Bell -->
+        <div class="relative">
+          <button onclick="App.toggleNotifications()" class="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg relative transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span id="notif-badge" class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+          </button>
+          
+          <div id="notifications-menu" class="hidden absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 p-3 z-50 text-xs">
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+              <span class="font-bold text-slate-800">Alerts & Overdue Reminders</span>
+              <span class="text-[10px] bg-red-100 text-red-700 font-semibold px-1.5 py-0.5 rounded">Action Needed</span>
+            </div>
+            <div id="notifications-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+          </div>
+        </div>
+
+        <!-- User Switcher Menu -->
+        <div class="relative">
+          <button onclick="App.toggleUserMenu()" class="flex items-center space-x-2 p-1 hover:bg-slate-100 rounded-lg transition">
+            <img id="current-user-avatar" src="" class="w-7 h-7 rounded-full object-cover border border-teal-500/30" />
+            <span id="current-user-name" class="text-xs font-semibold text-slate-700 hidden md:inline">Sahil</span>
+            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+
+          <div id="user-menu" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 text-xs">
+            <div class="px-3 py-1.5 border-b border-slate-100">
+              <div id="current-user-fullname" class="font-bold text-slate-800">Sahil</div>
+              <div id="current-user-role" class="text-[11px] text-teal-600 font-semibold">Admin • Outreach Lead</div>
+            </div>
+            <div class="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider mt-1">Switch Team Member</div>
+            <div id="user-switch-list"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================== -->
+    <!-- MAIN WRAPPER (SIDEBAR + ACTIVE VIEW)                     -->
+    <!-- ======================================================== -->
+    <div class="main-body">
+      
+      <!-- 1. LEFT SIDEBAR (BIGIN ORDER) -->
+      <aside id="sidebar" class="w-52 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none z-20 transition-all">
+        <div class="py-3 px-2 space-y-1">
+          <button onclick="App.navigate('home')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="home">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span>Home</span>
+            </div>
+          </button>
+
+          <button onclick="App.navigate('pipelines')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 transition" data-module="pipelines">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-teal-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/></svg>
+              <span>Pipelines</span>
+            </div>
+            <span id="badge-deals" class="text-[10px] bg-teal-200 text-teal-800 font-bold px-1.5 py-0.2 rounded-full">20</span>
+          </button>
+
+          <button onclick="App.navigate('contacts')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="contacts">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              <span>Contacts</span>
+            </div>
+            <span id="badge-contacts" class="text-[10px] bg-slate-100 text-slate-600 font-semibold px-1.5 py-0.2 rounded-full">25</span>
+          </button>
+
+          <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="companies">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"/><path d="M9 22v-4h6v4"/></svg>
+              <span>Companies</span>
+            </div>
+            <span id="badge-companies" class="text-[10px] bg-slate-100 text-slate-600 font-semibold px-1.5 py-0.2 rounded-full">12</span>
+          </button>
+
+          <button onclick="App.navigate('products')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="products">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span>Products</span>
+            </div>
+          </button>
+
+          <button onclick="App.navigate('activities')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="activities">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Activities</span>
+            </div>
+            <span class="w-2 h-2 rounded-full bg-red-500"></span>
+          </button>
+
+          <button onclick="App.navigate('reports')" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="reports">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
+              <span>Reports</span>
+            </div>
+          </button>
+        </div>
+
+        <div class="p-2 border-t border-slate-100 space-y-1">
+          <button onclick="App.navigate('settings')" class="nav-btn w-full flex items-center space-x-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition" data-module="settings">
+            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings</span>
+          </button>
+          <button onclick="App.toggleSidebar()" class="w-full flex items-center justify-center py-1.5 text-slate-400 hover:text-slate-600 rounded hover:bg-slate-100">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 2. CONTENT AREA -->
+      <main class="flex-1 flex flex-col overflow-hidden bg-slate-50">
+        
+        <!-- ============================================== -->
+        <!-- VIEW: PIPELINES (DEALS KANBAN & LIST)          -->
+        <!-- ============================================== -->
+        <section id="view-pipelines" class="module-view flex-1 flex flex-col overflow-hidden">
+          <!-- Module Sub-Header -->
+          <div class="h-13 bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between shrink-0 select-none">
+            <!-- Pipeline Dropdown Selector -->
+            <div class="flex items-center space-x-3">
+              <div class="relative">
+                <select id="pipeline-selector" onchange="App.setPipeline(this.value)" class="bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-xs rounded-lg px-3 py-1.5 appearance-none pr-8 cursor-pointer focus:outline-none">
+                  <option value="outreach">Outreach Pipeline</option>
+                  <option value="partnerships">Partnerships Pipeline</option>
+                  <option value="master">✨ Master Pipeline (All Deals)</option>
+                </select>
+                <svg class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+
+              <div class="hidden sm:flex items-center space-x-2 text-xs text-slate-500">
+                <span id="pipeline-deals-count" class="font-semibold text-slate-700">0 Deals</span>
+                <span>•</span>
+                <span id="pipeline-deals-sum" class="font-bold text-teal-600">$0</span>
+              </div>
+            </div>
+
+            <!-- Filters & View Toggle -->
+            <div class="flex items-center space-x-2">
+              <select id="filter-owner" onchange="App.filterDeals()" class="bg-white border border-slate-200 rounded-lg text-xs px-2.5 py-1 text-slate-600">
+                <option value="all">All Owners</option>
+              </select>
+
+              <button id="filter-overdue-btn" onclick="App.toggleOverdueFilter()" class="px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 transition">
+                <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+                <span class="hidden md:inline">Overdue Only</span>
+              </button>
+
+              <div class="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200">
+                <button id="view-mode-board" onclick="App.setViewMode('board')" class="p-1 rounded bg-white shadow-xs text-teal-600">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/></svg>
+                </button>
+                <button id="view-mode-list" onclick="App.setViewMode('list')" class="p-1 rounded text-slate-500 hover:text-slate-800">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/></svg>
+                </button>
+              </div>
+
+              <button onclick="App.quickCreate('deal')" class="h-7 px-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1 text-xs font-semibold shadow-xs">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                <span>Add Deal</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kanban Board Container -->
+          <div id="board-container" class="flex-1 overflow-x-auto p-4 flex space-x-3.5 bg-slate-100/70">
+            <!-- Columns rendered dynamically -->
+          </div>
+
+          <!-- List View Container (Hidden by default) -->
+          <div id="list-container" class="hidden flex-1 overflow-y-auto bg-white p-4">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th class="py-2.5 px-3">Deal Title</th>
+                  <th class="py-2.5 px-3">Account & Contact</th>
+                  <th class="py-2.5 px-3">Stage & Prob</th>
+                  <th class="py-2.5 px-3">Amount</th>
+                  <th class="py-2.5 px-3">Closing Date</th>
+                  <th class="py-2.5 px-3">Owner</th>
+                  <th class="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="list-deals-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: HOME DASHBOARD                           -->
+        <!-- ============================================== -->
+        <section id="view-home" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6">
+          <div class="flex items-center justify-between pb-4 border-b border-slate-200">
+            <div>
+              <h1 id="home-greeting" class="text-xl font-bold text-slate-900">Good afternoon, Sahil 👋</h1>
+              <p class="text-xs text-slate-500 mt-0.5">Outreach pipeline briefing and today's priority actions</p>
+            </div>
+            <button onclick="App.openOutreachModal()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-xs">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              <span>Log Outreach</span>
+            </button>
+          </div>
+
+          <!-- Stats Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <div class="text-[11px] font-semibold text-slate-400 uppercase">Active Pipeline Value</div>
+              <div id="home-stat-pipeline" class="text-2xl font-bold text-slate-900 mt-1">$0</div>
+              <div class="text-[11px] text-teal-600 font-medium mt-1">Weighted by stage probability</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <div class="text-[11px] font-semibold text-slate-400 uppercase">Won Revenue</div>
+              <div id="home-stat-won" class="text-2xl font-bold text-emerald-600 mt-1">$0</div>
+              <div class="text-[11px] text-slate-500 mt-1">Closed contracts</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <div class="text-[11px] font-semibold text-slate-400 uppercase">Follow-Ups Due Today</div>
+              <div id="home-stat-tasks" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+              <div class="text-[11px] text-slate-500 mt-1">Scheduled outreach touches</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+              <div class="text-[11px] font-semibold text-slate-400 uppercase">Overdue Actions</div>
+              <div id="home-stat-overdue" class="text-2xl font-bold text-red-600 mt-1">0</div>
+              <div class="text-[11px] text-red-500 font-medium mt-1">Action needed ASAP</div>
+            </div>
+          </div>
+
+          <!-- Onboarding Checklist -->
+          <div class="bg-gradient-to-r from-teal-50 to-blue-50 p-4 rounded-xl border border-teal-200">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold text-teal-900 uppercase tracking-wider">Outreach Team Setup Checklist</span>
+              <span class="text-[11px] text-teal-700 font-semibold">4 / 5 Completed</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+              <div class="p-2 bg-white rounded border border-teal-300 font-medium text-slate-700">✓ 1. Add Outreach Lead</div>
+              <div class="p-2 bg-white rounded border border-teal-300 font-medium text-slate-700">✓ 2. Drag Deal in Pipeline</div>
+              <div class="p-2 bg-white rounded border border-teal-300 font-medium text-slate-700">✓ 3. Log Outreach Touch</div>
+              <div class="p-2 bg-white rounded border border-teal-300 font-medium text-slate-700">✓ 4. Check Probability</div>
+              <div class="p-2 bg-white rounded border border-slate-200 text-slate-500">○ 5. Connect Supabase DB</div>
+            </div>
+          </div>
+
+          <!-- Two-Col Widgets -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 space-y-4">
+              <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <div class="font-bold text-xs text-slate-800 uppercase tracking-wider mb-3">My Tasks Due Today</div>
+                <div id="home-today-tasks" class="divide-y divide-slate-100 text-xs"></div>
+              </div>
+            </div>
+            <div>
+              <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <div class="font-bold text-xs text-slate-800 uppercase tracking-wider mb-3">Team Activity Stream</div>
+                <div id="home-activity-stream" class="space-y-3 text-xs max-h-72 overflow-y-auto pr-1"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: CONTACTS MODULE                          -->
+        <!-- ============================================== -->
+        <section id="view-contacts" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-white">
+          <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
+            <div class="flex items-center space-x-3">
+              <span class="font-bold text-sm text-slate-800">Contacts</span>
+              <div class="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+                <button onclick="App.setContactsFilter('all')" id="btn-contacts-all" class="px-2.5 py-1 rounded bg-white font-semibold text-teal-700 shadow-xs">All</button>
+                <button onclick="App.setContactsFilter('my')" id="btn-contacts-my" class="px-2.5 py-1 rounded text-slate-500">My Contacts</button>
+                <button onclick="App.setContactsFilter('unreached')" id="btn-contacts-unreached" class="px-2.5 py-1 rounded text-slate-500">Unreached</button>
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <input type="text" id="contacts-search" oninput="App.renderContacts()" placeholder="Filter contacts..." class="w-44 h-8 bg-slate-100 rounded-lg px-2.5 text-xs focus:outline-none" />
+              <button onclick="App.openNewContactModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                <span>Add Contact</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Bulk Actions Bar -->
+          <div id="contacts-bulk-bar" class="hidden bg-teal-800 text-white px-4 py-2 flex items-center justify-between text-xs">
+            <span id="contacts-bulk-count" class="font-bold">0 contacts selected</span>
+            <div class="flex items-center space-x-2">
+              <button onclick="App.bulkDeleteContacts()" class="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded font-semibold">Delete Selected</button>
+              <button onclick="App.clearContactSelection()" class="underline text-teal-200">Cancel</button>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-y-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th class="py-2.5 px-3 w-8"><input type="checkbox" id="contacts-select-all" onchange="App.toggleAllContactsSelect(this.checked)" /></th>
+                  <th class="py-2.5 px-3 font-semibold">Contact Name</th>
+                  <th class="py-2.5 px-3 font-semibold">Company & Title</th>
+                  <th class="py-2.5 px-3 font-semibold">Email & Phone</th>
+                  <th class="py-2.5 px-3 font-semibold">Status / Touches</th>
+                  <th class="py-2.5 px-3 font-semibold">Owner</th>
+                  <th class="py-2.5 px-3 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="contacts-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: COMPANIES MODULE                         -->
+        <!-- ============================================== -->
+        <section id="view-companies" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
+          <div class="flex items-center justify-between pb-4 border-b border-slate-200 mb-6">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Target Companies & Accounts</h2>
+              <p class="text-xs text-slate-500">Track target organizations and linked pipeline deals</p>
+            </div>
+            <button onclick="App.quickCreate('company')" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold">
+              + Add Company
+            </button>
+          </div>
+          <div id="companies-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: PRODUCTS MODULE                          -->
+        <!-- ============================================== -->
+        <section id="view-products" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
+          <div class="pb-4 border-b border-slate-200 mb-6">
+            <h2 class="text-base font-bold text-slate-900">Sama Outreach Service Offerings</h2>
+            <p class="text-xs text-slate-500">Available outbound packages and retainer services</p>
+          </div>
+          <div id="products-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: ACTIVITIES (TASKS, CALLS, CALENDAR)      -->
+        <!-- ============================================== -->
+        <section id="view-activities" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-white">
+          <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
+            <div class="flex items-center space-x-3">
+              <span class="font-bold text-sm text-slate-800">Activities</span>
+              <div class="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+                <button onclick="App.setActivitiesTab('tasks')" id="btn-act-tasks" class="px-3 py-1 rounded bg-white font-semibold text-teal-700 shadow-xs">Tasks</button>
+                <button onclick="App.setActivitiesTab('calls')" id="btn-act-calls" class="px-3 py-1 rounded text-slate-500">Calls</button>
+                <button onclick="App.setActivitiesTab('calendar')" id="btn-act-calendar" class="px-3 py-1 rounded text-slate-500">Calendar</button>
+              </div>
+            </div>
+            <button onclick="App.quickCreate('task')" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold">
+              + Add Task
+            </button>
+          </div>
+          <div id="activities-content" class="flex-1 overflow-y-auto p-4"></div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: REPORTS & ANALYTICS                      -->
+        <!-- ============================================== -->
+        <section id="view-reports" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6">
+          <div class="flex items-center justify-between pb-4 border-b border-slate-200">
+            <div>
+              <h1 class="text-base font-bold text-slate-900">Outreach Analytics & Reports</h1>
+              <p class="text-xs text-slate-500">Conversion velocity, channel response rates, and team metrics</p>
+            </div>
+            <button onclick="App.exportCSVReport()" class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-xs">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              <span>Export CSV</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-4" id="reports-kpi-grid"></div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+              <div class="font-bold text-xs text-slate-800 uppercase tracking-wider mb-4">Pipeline Value by Stage</div>
+              <div id="reports-funnel-bars" class="space-y-2.5"></div>
+            </div>
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+              <div class="font-bold text-xs text-slate-800 uppercase tracking-wider mb-4">Outreach Activity by Channel</div>
+              <div id="reports-channel-bars" class="space-y-2.5"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================== -->
+        <!-- VIEW: SETTINGS MODULE                          -->
+        <!-- ============================================== -->
+        <section id="view-settings" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white space-y-6">
+          <div class="pb-4 border-b border-slate-200">
+            <h1 class="text-base font-bold text-slate-900">CRM Settings & Backups</h1>
+            <p class="text-xs text-slate-500">Configure pipeline stages, message templates, and database state</p>
+          </div>
+          <div class="max-w-2xl space-y-6">
+            <!-- Data Management -->
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+              <div class="font-bold text-xs text-slate-800 uppercase tracking-wider">Data Snapshot & Backup</div>
+              <p class="text-xs text-slate-500">Download a full JSON database snapshot of your pipeline, deals, contacts, activities, and audit history.</p>
+              <button onclick="App.exportJSONBackup()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold">
+                Download Full JSON Backup
+              </button>
+            </div>
+
+            <!-- Demo Reset -->
+            <div class="p-4 rounded-xl border border-amber-200 bg-amber-50/50 space-y-3">
+              <div class="font-bold text-xs text-amber-900 uppercase tracking-wider">Reset Demo Seed Data</div>
+              <p class="text-xs text-amber-800">Restore the original seeded 25 contacts, 20 deals, 15 tasks, and 40 outreach touchpoints.</p>
+              <button onclick="App.resetDemoData()" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold">
+                Reset Demo Data
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- SLIDE-OVER: RECORD DETAILS (BIGIN CORE RECORD VIEW)      -->
+  <!-- ======================================================== -->
+  <div id="slideover-backdrop" class="hidden fixed inset-0 z-50 flex justify-end modal-backdrop">
+    <div class="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 text-xs">
+      <!-- Header -->
+      <div class="h-14 border-b border-slate-200 px-5 flex items-center justify-between shrink-0 bg-slate-50">
+        <div class="flex items-center space-x-2">
+          <span id="slideover-type-badge" class="text-[10px] font-bold uppercase bg-teal-100 text-teal-800 px-2 py-0.5 rounded">DEAL</span>
+          <span class="text-slate-400">•</span>
+          <span id="slideover-title-sub" class="font-semibold text-slate-700 truncate max-w-xs">Acme Health</span>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button onclick="App.openOutreachModal(App.activeRecordId)" class="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-semibold flex items-center space-x-1">
+            <span>Log Outreach</span>
+          </button>
+          <button onclick="App.closeRecordDetail()" class="p-1 hover:bg-slate-200 rounded text-slate-400 hover:text-slate-700">✕</button>
+        </div>
+      </div>
+
+      <!-- Title & Chevrons -->
+      <div class="p-5 border-b border-slate-200 space-y-3 bg-white">
+        <div class="flex items-start justify-between">
+          <div>
+            <h1 id="slideover-title" class="text-base font-bold text-slate-900">Acme Health - Enterprise Outreach Pod</h1>
+            <p id="slideover-meta" class="text-xs text-slate-500 mt-0.5">Acme Health Solutions • Elena Rostova</p>
+          </div>
+          <div class="text-right">
+            <div id="slideover-amount" class="text-lg font-extrabold text-teal-600">$48,000</div>
+            <span id="slideover-closing" class="text-[11px] text-slate-400">Target: 2026-12-05</span>
+          </div>
+        </div>
+        <!-- Deal Stage Chevrons Bar -->
+        <div id="slideover-chevrons" class="flex items-center space-x-1 overflow-x-auto py-1"></div>
+      </div>
+
+      <!-- Tabs Navigation -->
+      <div class="h-10 border-b border-slate-200 px-4 flex items-center space-x-4 shrink-0 text-xs font-semibold bg-slate-50">
+        <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700">Timeline</button>
+        <button onclick="App.setRecordTab('notes')" id="btn-tab-notes" class="h-full border-b-2 border-transparent text-slate-500">Notes</button>
+        <button onclick="App.setRecordTab('activities')" id="btn-tab-activities" class="h-full border-b-2 border-transparent text-slate-500">Activities</button>
+        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500">Outreach Generator</button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div id="slideover-tab-content" class="flex-1 overflow-y-auto p-5"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: WON CONFIRMATION                                  -->
+  <!-- ======================================================== -->
+  <div id="modal-won" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
+      <div class="flex items-center space-x-3 mb-4">
+        <div class="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-lg font-bold">🎉</div>
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Mark Deal as Won!</h3>
+          <p id="won-deal-title" class="text-slate-500 text-[11px]">Deal Title</p>
+        </div>
+      </div>
+      <div class="space-y-3 mb-5">
+        <div>
+          <label class="font-medium text-slate-600">Final Contract Amount ($)</label>
+          <input type="number" id="won-amount-input" class="w-full mt-1 border rounded-lg px-3 py-2 bg-slate-50 font-bold text-slate-800" />
+        </div>
+        <div>
+          <label class="font-medium text-slate-600">Closing Date</label>
+          <input type="date" id="won-date-input" value="2026-11-27" class="w-full mt-1 border rounded-lg px-3 py-2 bg-slate-50" />
+        </div>
+      </div>
+      <div class="flex items-center justify-end space-x-2">
+        <button onclick="App.closeWonModal()" class="px-3 py-2 border rounded-lg hover:bg-slate-100">Cancel</button>
+        <button onclick="App.confirmWonDeal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm">
+          Confirm & Celebrate Won
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: LOST CONFIRMATION                                 -->
+  <!-- ======================================================== -->
+  <div id="modal-lost" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
+      <div class="flex items-center space-x-3 mb-4">
+        <div class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center text-lg font-bold">⚠️</div>
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Mark Deal as Lost</h3>
+          <p id="lost-deal-title" class="text-slate-500 text-[11px]">Deal Title</p>
+        </div>
+      </div>
+      <div class="space-y-3 mb-5">
+        <div>
+          <label class="font-medium text-slate-600">Loss Reason (Required)</label>
+          <select id="lost-reason-select" class="w-full mt-1 border rounded-lg px-3 py-2 bg-slate-50 font-semibold">
+            <option>Budget / Price</option>
+            <option>Competitor Chosen</option>
+            <option>Timing / Project Frozen</option>
+            <option>Unresponsive / Ghosted</option>
+            <option>Feature Gap</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-medium text-slate-600">Debrief Note</label>
+          <textarea id="lost-note-input" rows="3" placeholder="What prevented this deal from closing?" class="w-full mt-1 border rounded-lg p-2.5 bg-slate-50"></textarea>
+        </div>
+      </div>
+      <div class="flex items-center justify-end space-x-2">
+        <button onclick="App.closeLostModal()" class="px-3 py-2 border rounded-lg hover:bg-slate-100">Cancel</button>
+        <button onclick="App.confirmLostDeal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-sm">
+          Mark as Lost
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: LOG OUTREACH (SAMA-SPECIFIC CADENCE)              -->
+  <!-- ======================================================== -->
+  <div id="modal-outreach" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Log Outreach Touchpoint</h3>
+          <p id="outreach-contact-sub" class="text-[11px] text-slate-500">Record outreach activity and schedule next follow-up</p>
+        </div>
+        <button onclick="App.closeOutreachModal()">✕</button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1.5">Outreach Channel</label>
+          <div class="grid grid-cols-5 gap-2" id="outreach-channel-btns">
+            <button type="button" onclick="App.setOutreachChannel('Email')" class="channel-btn py-2 rounded-lg border font-semibold text-center bg-teal-600 text-white" data-ch="Email">Email</button>
+            <button type="button" onclick="App.setOutreachChannel('LinkedIn')" class="channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="LinkedIn">LinkedIn</button>
+            <button type="button" onclick="App.setOutreachChannel('WhatsApp')" class="channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="WhatsApp">WhatsApp</button>
+            <button type="button" onclick="App.setOutreachChannel('Call')" class="channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="Call">Call</button>
+            <button type="button" onclick="App.setOutreachChannel('Meeting')" class="channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="Meeting">Meeting</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700">Direction</label>
+            <select id="outreach-direction" class="w-full mt-1 border rounded-lg px-2.5 py-1.5 bg-slate-50">
+              <option>Sent</option>
+              <option>Received</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">Outcome</label>
+            <select id="outreach-outcome" class="w-full mt-1 border rounded-lg px-2.5 py-1.5 bg-slate-50 font-semibold">
+              <option>Replied</option>
+              <option>Interested</option>
+              <option>Meeting booked</option>
+              <option>No response</option>
+              <option>Not interested</option>
+              <option>Bounced</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700">Touchpoint Note</label>
+          <textarea id="outreach-note" rows="3" placeholder="Summary of notes or responses received..." class="w-full mt-1 border rounded-lg p-2.5 bg-slate-50"></textarea>
+        </div>
+        <div class="p-3 bg-teal-50 border border-teal-200 rounded-xl flex items-center space-x-2">
+          <input type="checkbox" id="outreach-autocadence" checked class="rounded border-slate-300 text-teal-600" />
+          <label for="outreach-autocadence" class="text-[11px] font-semibold text-teal-900 cursor-pointer">
+            Auto-create follow-up task +3 days out (Monday, Nov 30, 2026)
+          </label>
+        </div>
+      </div>
+      <div class="mt-5 pt-3 border-t border-slate-100 flex justify-end space-x-2">
+        <button onclick="App.closeOutreachModal()" class="px-3 py-1.5 border rounded-lg">Cancel</button>
+        <button onclick="App.saveOutreach()" class="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg shadow-sm">
+          Log Touchpoint
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: GLOBAL SEARCH (CMD+K)                             -->
+  <!-- ======================================================== -->
+  <div id="modal-cmdk" class="hidden fixed inset-0 z-50 flex items-start justify-center pt-20 p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden text-xs">
+      <div class="p-3 border-b border-slate-200 flex items-center space-x-2">
+        <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="cmdk-input" type="text" oninput="App.onCmdKInput(this.value)" placeholder="Search deals, contacts, companies, tasks..." class="w-full text-sm focus:outline-none" />
+        <kbd class="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">ESC</kbd>
+      </div>
+      <div id="cmdk-results" class="max-h-80 overflow-y-auto p-2"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- TOAST CONTAINER                                          -->
+  <!-- ======================================================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2"></div>
+
+  <!-- ======================================================== -->
+  <!-- PURE VANILLA JS APPLICATION LOGIC                        -->
+  <!-- ======================================================== -->
+  <script>
+    // Robust local storage loader
+    function loadStorage(key, fallback) {
+      try {
+        const item = localStorage.getItem('sama_crm_' + key);
+        return item ? JSON.parse(item) : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+    function saveStorage(key, value) {
+      try {
+        localStorage.setItem('sama_crm_' + key, JSON.stringify(value));
+      } catch (e) {}
+    }
+
+    // Comprehensive Seed Data
+    const SEED_USERS = [
+      { id: 'u1', name: 'Sahil', email: 'sahil@sama.com', role: 'Admin', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces' },
+      { id: 'u2', name: 'Aritra', email: 'aritra@sama.com', role: 'Member', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces' },
+      { id: 'u3', name: 'Ganesh', email: 'ganesh@sama.com', role: 'Member', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=faces' },
+      { id: 'u4', name: 'Priya', email: 'priya@sama.com', role: 'Member', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces' },
+      { id: 'u5', name: 'David', email: 'david@sama.com', role: 'Viewer', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces' },
+    ];
+
+    const SEED_PIPELINES = [
+      { id: 'outreach', name: 'Outreach Pipeline' },
+      { id: 'partnerships', name: 'Partnerships Pipeline' }
+    ];
+
+    const SEED_STAGES = [
+      { id: 's1', pipeline_id: 'outreach', name: 'New Lead', color: '#64748b', probability: 10, type: 'open', order: 1 },
+      { id: 's2', pipeline_id: 'outreach', name: 'Contacted', color: '#0ea5e9', probability: 20, type: 'open', order: 2 },
+      { id: 's3', pipeline_id: 'outreach', name: 'Replied', color: '#8b5cf6', probability: 40, type: 'open', order: 3 },
+      { id: 's4', pipeline_id: 'outreach', name: 'Meeting Scheduled', color: '#f59e0b', probability: 60, type: 'open', order: 4 },
+      { id: 's5', pipeline_id: 'outreach', name: 'Proposal Sent', color: '#ec4899', probability: 75, type: 'open', order: 5 },
+      { id: 's6', pipeline_id: 'outreach', name: 'Negotiation', color: '#6366f1', probability: 90, type: 'open', order: 6 },
+      { id: 's7', pipeline_id: 'outreach', name: 'Won', color: '#10b981', probability: 100, type: 'won', order: 7 },
+      { id: 's8', pipeline_id: 'outreach', name: 'Lost', color: '#ef4444', probability: 0, type: 'lost', order: 8 },
+
+      { id: 'p1', pipeline_id: 'partnerships', name: 'Identified', color: '#64748b', probability: 10, type: 'open', order: 1 },
+      { id: 'p2', pipeline_id: 'partnerships', name: 'Intro Made', color: '#0ea5e9', probability: 25, type: 'open', order: 2 },
+      { id: 'p3', pipeline_id: 'partnerships', name: 'In Discussion', color: '#f59e0b', probability: 50, type: 'open', order: 3 },
+      { id: 'p4', pipeline_id: 'partnerships', name: 'Agreement', color: '#8b5cf6', probability: 80, type: 'open', order: 4 },
+      { id: 'p5', pipeline_id: 'partnerships', name: 'Active Partner', color: '#10b981', probability: 100, type: 'won', order: 5 },
+      { id: 'p6', pipeline_id: 'partnerships', name: 'Dropped', color: '#ef4444', probability: 0, type: 'lost', order: 6 },
+    ];
+
+    const SEED_COMPANIES = [
+      { id: 'c1', name: 'Acme Health Solutions', website: 'https://acmehealth.io', industry: 'HealthTech', location: 'San Francisco, CA' },
+      { id: 'c2', name: 'Nexus Retail Labs', website: 'https://nexusretail.com', industry: 'E-commerce', location: 'New York, NY' },
+      { id: 'c3', name: 'Horizon Logistics', website: 'https://horizonlogistics.co', industry: 'Supply Chain', location: 'Chicago, IL' },
+      { id: 'c4', name: 'Vertex AI Corp', website: 'https://vertexai.example', industry: 'AI / ML', location: 'Austin, TX' },
+      { id: 'c5', name: 'BlueSky FinTech', website: 'https://blueskyfin.com', industry: 'FinTech', location: 'London, UK' },
+      { id: 'c6', name: 'Stellar Media Works', website: 'https://stellarmedia.tv', industry: 'Digital Media', location: 'Los Angeles, CA' },
+      { id: 'c7', name: 'Prime Hospitality Group', website: 'https://primehospitality.org', industry: 'Hospitality', location: 'Miami, FL' },
+      { id: 'c8', name: 'GreenWave Energy', website: 'https://greenwave.energy', industry: 'CleanTech', location: 'Denver, CO' },
+      { id: 'c9', name: 'Orbit Security Labs', website: 'https://orbitsec.io', industry: 'Cybersecurity', location: 'Boston, MA' },
+      { id: 'c10', name: 'Vanguard Corp', website: 'https://vanguardcorp.biz', industry: 'Consulting', location: 'Seattle, WA' },
+      { id: 'c11', name: 'Elevate Talent Tech', website: 'https://elevatetalent.ai', industry: 'HR Tech', location: 'Toronto, Canada' },
+      { id: 'c12', name: 'SwiftPay Global', website: 'https://swiftpay.global', industry: 'Payments', location: 'Singapore' }
+    ];
+
+    const SEED_CONTACTS = [
+      { id: 'ct1', first_name: 'Elena', last_name: 'Rostova', email: 'elena@acmehealth.io', phone: '+1-415-555-0192', whatsapp: '+14155550192', title: 'VP of Growth', company_id: 'c1', source: 'Cold LinkedIn', owner_id: 'u1', status: 'Negotiation', outreach_touches: 4 },
+      { id: 'ct2', first_name: 'Marcus', last_name: 'Chen', email: 'marcus@nexusretail.com', phone: '+1-212-555-0144', whatsapp: '+12125550144', title: 'Head of Outreach', company_id: 'c2', source: 'Referral', owner_id: 'u2', status: 'Proposal Sent', outreach_touches: 3 },
+      { id: 'ct3', first_name: 'Sarah', last_name: 'Jenkins', email: 'sarah.j@horizonlogistics.co', phone: '+1-312-555-0188', whatsapp: '+13125550188', title: 'Chief Commercial Officer', company_id: 'c3', source: 'Inbound', owner_id: 'u3', status: 'Replied', outreach_touches: 2 },
+      { id: 'ct4', first_name: 'Devin', last_name: 'Vance', email: 'devin@vertexai.example', phone: '+1-512-555-0133', whatsapp: '+15125550133', title: 'Founder & CEO', company_id: 'c4', source: 'Conference', owner_id: 'u1', status: 'Meeting Scheduled', outreach_touches: 3 },
+      { id: 'ct5', first_name: 'Charlotte', last_name: 'Taylor', email: 'c.taylor@blueskyfin.com', phone: '+44-20-7946-0912', whatsapp: '+442079460912', title: 'Head of Partnerships', company_id: 'c5', source: 'Cold Email', owner_id: 'u4', status: 'New Lead', outreach_touches: 0 },
+      { id: 'ct6', first_name: 'Liam', last_name: 'Gallagher', email: 'liam@stellarmedia.tv', phone: '+1-310-555-0177', whatsapp: '+13105550177', title: 'Managing Director', company_id: 'c6', source: 'Outbound', owner_id: 'u2', status: 'Contacted', outreach_touches: 1 },
+      { id: 'ct7', first_name: 'Arjun', last_name: 'Patel', email: 'arjun@acmehealth.io', phone: '+1-415-555-0199', whatsapp: '+14155550199', title: 'Director of Technology', company_id: 'c1', source: 'Cold LinkedIn', owner_id: 'u1', status: 'Negotiation', outreach_touches: 4 },
+      { id: 'ct8', first_name: 'Sophia', last_name: 'Martinez', email: 'smartinez@primehospitality.org', phone: '+1-305-555-0122', whatsapp: '+13055550122', title: 'VP Operations', company_id: 'c7', source: 'Referral', owner_id: 'u3', status: 'Won', outreach_touches: 5 },
+      { id: 'ct9', first_name: 'Julian', last_name: 'Kroll', email: 'jkroll@greenwave.energy', phone: '+1-303-555-0155', whatsapp: '+13035550155', title: 'Head of Strategy', company_id: 'c8', source: 'Inbound', owner_id: 'u4', status: 'New Lead', outreach_touches: 0 },
+      { id: 'ct10', first_name: 'Rachel', last_name: 'Kim', email: 'rachel@orbitsec.io', phone: '+1-617-555-0144', whatsapp: '+16175550144', title: 'CISO', company_id: 'c9', source: 'Cold LinkedIn', owner_id: 'u1', status: 'Contacted', outreach_touches: 2 },
+      { id: 'ct11', first_name: 'Thomas', last_name: 'Wright', email: 'twright@vanguardcorp.biz', phone: '+1-206-555-0199', whatsapp: '+12065550199', title: 'Principal Partner', company_id: 'c10', source: 'Conference', owner_id: 'u3', status: 'Replied', outreach_touches: 2 },
+      { id: 'ct12', first_name: 'Aisha', last_name: 'Bello', email: 'aisha@elevatetalent.ai', phone: '+1-416-555-0182', whatsapp: '+14165550182', title: 'Founder & CEO', company_id: 'c11', source: 'Outbound', owner_id: 'u2', status: 'Proposal Sent', outreach_touches: 3 },
+      { id: 'ct13', first_name: 'Kenji', last_name: 'Sato', email: 'kenji@swiftpay.global', phone: '+65-6789-0123', whatsapp: '+6567890123', title: 'APAC Regional Director', company_id: 'c12', source: 'Partnership Inquiry', owner_id: 'u4', status: 'Meeting Scheduled', outreach_touches: 3 },
+      { id: 'ct14', first_name: 'Chloe', last_name: 'Bennett', email: 'c.bennett@nexusretail.com', phone: '+1-212-555-0177', whatsapp: '+12125550177', title: 'VP Digital Channels', company_id: 'c2', source: 'Cold Email', owner_id: 'u2', status: 'Contacted', outreach_touches: 1 },
+      { id: 'ct15', first_name: 'Lucas', last_name: 'Moura', email: 'lucas@greenwave.energy', phone: '+1-303-555-0188', whatsapp: '+13035550188', title: 'COO', company_id: 'c8', source: 'Referral', owner_id: 'u4', status: 'New Lead', outreach_touches: 0 },
+      { id: 'ct16', first_name: 'Emily', last_name: 'Watson', email: 'ewatson@acmehealth.io', phone: '+1-415-555-0112', whatsapp: '+14155550112', title: 'Procurement Specialist', company_id: 'c1', source: 'Inbound', owner_id: 'u1', status: 'Negotiation', outreach_touches: 3 },
+      { id: 'ct17', first_name: 'Vikram', last_name: 'Malhotra', email: 'vikram@vertexai.example', phone: '+1-512-555-0199', whatsapp: '+15125550199', title: 'Head of Sales Engineering', company_id: 'c4', source: 'Conference', owner_id: 'u1', status: 'Meeting Scheduled', outreach_touches: 2 },
+      { id: 'ct18', first_name: 'Hannah', last_name: 'Abbott', email: 'hannah@stellarmedia.tv', phone: '+1-310-555-0133', whatsapp: '+13105550133', title: 'Creative Producer', company_id: 'c6', source: 'Outbound', owner_id: 'u2', status: 'Lost', outreach_touches: 2 },
+      { id: 'ct19', first_name: 'Nate', last_name: 'Fisher', email: 'nfisher@vanguardcorp.biz', phone: '+1-206-555-0144', whatsapp: '+12065550144', title: 'VP Business Development', company_id: 'c10', source: 'Cold Email', owner_id: 'u3', status: 'Replied', outreach_touches: 2 },
+      { id: 'ct20', first_name: 'Olivia', last_name: 'Rhodes', email: 'orhodes@orbitsec.io', phone: '+1-617-555-0188', whatsapp: '+16175550188', title: 'Lead Architect', company_id: 'c9', source: 'Cold LinkedIn', owner_id: 'u1', status: 'Contacted', outreach_touches: 1 },
+      { id: 'ct21', first_name: 'Daniel', last_name: 'Gomez', email: 'dgomez@primehospitality.org', phone: '+1-305-555-0166', whatsapp: '+13055550166', title: 'Corporate IT Director', company_id: 'c7', source: 'Referral', owner_id: 'u3', status: 'Won', outreach_touches: 4 },
+      { id: 'ct22', first_name: 'Jessica', last_name: 'Alvarez', email: 'jalvarez@swiftpay.global', phone: '+65-6789-0144', whatsapp: '+6567890144', title: 'Senior Product Manager', company_id: 'c12', source: 'Partnership Inquiry', owner_id: 'u4', status: 'Meeting Scheduled', outreach_touches: 2 },
+      { id: 'ct23', first_name: 'Robert', last_name: 'Pires', email: 'rpires@blueskyfin.com', phone: '+44-20-7946-0988', whatsapp: '+442079460988', title: 'Managing Director EMEA', company_id: 'c5', source: 'Cold Email', owner_id: 'u4', status: 'New Lead', outreach_touches: 0 },
+      { id: 'ct24', first_name: 'Zoe', last_name: 'Kravitz', email: 'zoe@elevatetalent.ai', phone: '+1-416-555-0111', whatsapp: '+14165550111', title: 'VP Engineering', company_id: 'c11', source: 'Outbound', owner_id: 'u2', status: 'Proposal Sent', outreach_touches: 3 },
+      { id: 'ct25', first_name: 'Sam', last_name: 'Altman-Wong', email: 'swong@horizonlogistics.co', phone: '+1-312-555-0144', whatsapp: '+13125550144', title: 'VP Fleet Innovation', company_id: 'c3', source: 'Inbound', owner_id: 'u3', status: 'Replied', outreach_touches: 2 }
+    ];
+
+    const SEED_DEALS = [
+      { id: 'd1', title: 'Acme Health - Enterprise Outreach Pod', contact_id: 'ct1', company_id: 'c1', pipeline_id: 'outreach', stage_id: 's6', amount: 48000, currency: '$', probability: 90, closing_date: '2026-12-05', owner_id: 'u1', tags: ['Enterprise', 'High-ARR'] },
+      { id: 'd2', title: 'Nexus Retail - Multi-Channel Scale', contact_id: 'ct2', company_id: 'c2', pipeline_id: 'outreach', stage_id: 's5', amount: 24000, currency: '$', probability: 75, closing_date: '2026-12-12', owner_id: 'u2', tags: ['Q4-Close'] },
+      { id: 'd3', title: 'Horizon Logistics - Outbound SDR Pilot', contact_id: 'ct3', company_id: 'c3', pipeline_id: 'outreach', stage_id: 's3', amount: 15000, currency: '$', probability: 40, closing_date: '2026-12-20', owner_id: 'u3', tags: ['Pilot'] },
+      { id: 'd4', title: 'Vertex AI - Founder Outbound Sprint', contact_id: 'ct4', company_id: 'c4', pipeline_id: 'outreach', stage_id: 's4', amount: 36000, currency: '$', probability: 60, closing_date: '2026-11-24', owner_id: 'u1', tags: ['AI', 'Overdue'] }, // Overdue
+      { id: 'd5', title: 'BlueSky FinTech - UK Expansion', contact_id: 'ct5', company_id: 'c5', pipeline_id: 'outreach', stage_id: 's1', amount: 28000, currency: '$', probability: 10, closing_date: '2026-12-31', owner_id: 'u4', tags: ['UK'] },
+      { id: 'd6', title: 'Stellar Media - Creator Outreach', contact_id: 'ct6', company_id: 'c6', pipeline_id: 'outreach', stage_id: 's2', amount: 12000, currency: '$', probability: 20, closing_date: '2026-12-15', owner_id: 'u2', tags: ['Media'] },
+      { id: 'd7', title: 'Prime Hospitality - National Rollout', contact_id: 'ct8', company_id: 'c7', pipeline_id: 'outreach', stage_id: 's7', amount: 62000, currency: '$', probability: 100, closing_date: '2026-11-15', owner_id: 'u3', tags: ['Won'] },
+      { id: 'd8', title: 'Stellar Media - Brand Sprint', contact_id: 'ct18', company_id: 'c6', pipeline_id: 'outreach', stage_id: 's8', amount: 9500, currency: '$', probability: 0, closing_date: '2026-11-18', owner_id: 'u2', lost_reason: 'Budget / Price', tags: ['Lost'] },
+      { id: 'd9', title: 'Orbit Security - CISO Outreach Engine', contact_id: 'ct10', company_id: 'c9', pipeline_id: 'outreach', stage_id: 's2', amount: 32000, currency: '$', probability: 20, closing_date: '2026-12-18', owner_id: 'u1', tags: ['Security'] },
+      { id: 'd10', title: 'Vanguard Corp - Executive Lead Gen', contact_id: 'ct11', company_id: 'c10', pipeline_id: 'outreach', stage_id: 's3', amount: 18000, currency: '$', probability: 40, closing_date: '2026-12-22', owner_id: 'u3', tags: ['Exec'] },
+      { id: 'd11', title: 'Elevate Talent - HR SaaS Outreach', contact_id: 'ct12', company_id: 'c11', pipeline_id: 'outreach', stage_id: 's5', amount: 22000, currency: '$', probability: 75, closing_date: '2026-12-10', owner_id: 'u2', tags: ['HRTech'] },
+      { id: 'd12', title: 'GreenWave Energy - CleanTech Launch', contact_id: 'ct9', company_id: 'c8', pipeline_id: 'outreach', stage_id: 's1', amount: 14000, currency: '$', probability: 10, closing_date: '2027-01-15', owner_id: 'u4', tags: ['CleanTech'] },
+      { id: 'd13', title: 'Acme Health - Telehealth Unit', contact_id: 'ct7', company_id: 'c1', pipeline_id: 'outreach', stage_id: 's6', amount: 35000, currency: '$', probability: 90, closing_date: '2026-12-08', owner_id: 'u1', tags: ['HealthTech'] },
+      { id: 'd14', title: 'Horizon - Midwest Regional Expansion', contact_id: 'ct25', company_id: 'c3', pipeline_id: 'outreach', stage_id: 's4', amount: 29000, currency: '$', probability: 60, closing_date: '2026-12-16', owner_id: 'u3', tags: ['Expansion'] },
+
+      { id: 'd15', title: 'SwiftPay - Global Ecosystem Integration', contact_id: 'ct13', company_id: 'c12', pipeline_id: 'partnerships', stage_id: 'p3', amount: 50000, currency: '$', probability: 50, closing_date: '2026-12-28', owner_id: 'u4', tags: ['FinTech'] },
+      { id: 'd16', title: 'Nexus Retail - Co-Marketing Agreement', contact_id: 'ct2', company_id: 'c2', pipeline_id: 'partnerships', stage_id: 'p4', amount: 15000, currency: '$', probability: 80, closing_date: '2026-12-05', owner_id: 'u2', tags: ['Co-Marketing'] },
+      { id: 'd17', title: 'Vertex AI - Model Integration Partner', contact_id: 'ct4', company_id: 'c4', pipeline_id: 'partnerships', stage_id: 'p5', amount: 75000, currency: '$', probability: 100, closing_date: '2026-11-20', owner_id: 'u1', tags: ['Partner'] },
+      { id: 'd18', title: 'Orbit Security - MSSP Reseller Tier', contact_id: 'ct10', company_id: 'c9', pipeline_id: 'partnerships', stage_id: 'p2', amount: 40000, currency: '$', probability: 25, closing_date: '2027-01-20', owner_id: 'u1', tags: ['Reseller'] },
+      { id: 'd19', title: 'BlueSky FinTech - Banking API Alliance', contact_id: 'ct23', company_id: 'c5', pipeline_id: 'partnerships', stage_id: 'p1', amount: 30000, currency: '$', probability: 10, closing_date: '2027-02-15', owner_id: 'u4', tags: ['Alliance'] },
+      { id: 'd20', title: 'Elevate Talent - ATS Marketplace Listing', contact_id: 'ct12', company_id: 'c11', pipeline_id: 'partnerships', stage_id: 'p6', amount: 5000, currency: '$', probability: 0, closing_date: '2026-11-25', owner_id: 'u2', lost_reason: 'Competitor Chosen', tags: ['Dropped'] }
+    ];
+
+    const SEED_PRODUCTS = [
+      { id: 'prd1', name: 'Outreach Starter Pod', price: 2500, description: 'Dedicated SDR, 500 verified prospects/mo, 3-touch sequence' },
+      { id: 'prd2', name: 'Dedicated SDR Growth Pod', price: 7500, description: 'Full-time SDR + copywriter, multi-channel (Email, LinkedIn, Calls)' },
+      { id: 'prd3', name: 'Enterprise Scale Outreach', price: 15000, description: '3 SDRs, custom AI research agents, TAM enrichment, CRM bi-directional sync' },
+      { id: 'prd4', name: 'Executive Inbound Engine', price: 5000, description: 'Founder brand building and inbound capture workflows' },
+      { id: 'prd5', name: 'AI Data Pipeline Integration', price: 22000, description: 'Custom enrichment connectors and bespoke lead qualification scoring' }
+    ];
+
+    const SEED_TEMPLATES = [
+      { id: 't1', name: 'Intro - Pain Point Focus', channel: 'Email', subject: 'Quick question regarding outbound scaling at {{company}}', body: 'Hi {{first_name}},\n\nI noticed {{company}} is rapidly expanding its commercial footprint this quarter. Most revenue leaders we talk with find that scaling qualified meetings without hiring 5 SDRs is their #1 bottleneck.\n\nAt Sama, we build high-precision outreach engines tailored to your exact TAM.\n\nWould you have 10 minutes this Thursday for a brief chat?\n\nBest regards,\n{{owner}}' },
+      { id: 't2', name: 'Follow-Up #1 - Social Proof & Metric', channel: 'Email', subject: 'Re: Quick question regarding outbound scaling at {{company}}', body: 'Hi {{first_name}},\n\nCircling back on this. We recently helped a similar team in your industry generate 42 qualified demo meetings in their first 30 days.\n\nI put together 3 custom ideas specifically for {{company}} that I would love to share.\n\nDo you have 10 minutes open tomorrow afternoon?\n\nCheers,\n{{owner}}' },
+      { id: 't3', name: 'LinkedIn Connection & Soft Pitch', channel: 'LinkedIn', subject: '', body: 'Hi {{first_name}}, love what you are building at {{company}}! We work with high-growth teams to supercharge their outbound pipeline. Would love to connect and exchange notes.\n\n- {{owner}}' },
+      { id: 't4', name: 'WhatsApp Quick Ping', channel: 'WhatsApp', subject: '', body: 'Hi {{first_name}}! This is {{owner}} from Sama Outreach. Just sent an email regarding our discussion on {{company}}\'s growth targets. Let me know when you have 5 mins for a quick sync!' }
+    ];
+
+    const SEED_TASKS = [
+      { id: 'tsk1', subject: 'Follow up on Acme Health Enterprise Proposal', due_at: '2026-11-26', priority: 'High', status: 'Pending', owner_id: 'u1', related_id: 'd1' },
+      { id: 'tsk2', subject: 'Send revised pricing breakdown to Marcus Chen', due_at: '2026-11-27', priority: 'High', status: 'Pending', owner_id: 'u2', related_id: 'd2' },
+      { id: 'tsk3', subject: 'Prepare demo slide deck for Devin Vance (Vertex AI)', due_at: '2026-11-27', priority: 'High', status: 'Pending', owner_id: 'u1', related_id: 'd4' },
+      { id: 'tsk4', subject: 'Schedule technical integration call with SwiftPay', due_at: '2026-11-28', priority: 'Medium', status: 'Pending', owner_id: 'u4', related_id: 'd15' },
+      { id: 'tsk5', subject: 'Send Follow-up #2 to Horizon Logistics (Sarah)', due_at: '2026-11-25', priority: 'Medium', status: 'Pending', owner_id: 'u3', related_id: 'ct3' },
+      { id: 'tsk6', subject: 'Review NDA contract redlines from Nexus Retail', due_at: '2026-11-27', priority: 'High', status: 'Pending', owner_id: 'u2', related_id: 'd16' },
+      { id: 'tsk7', subject: 'Conduct TAM enrichment for Orbit Security', due_at: '2026-11-30', priority: 'Medium', status: 'Pending', owner_id: 'u1', related_id: 'c9' },
+      { id: 'tsk8', subject: 'Check WhatsApp message delivery for Kenji Sato', due_at: '2026-11-26', priority: 'High', status: 'Pending', owner_id: 'u4', related_id: 'ct13' }
+    ];
+
+    const SEED_TOUCHPOINTS = [
+      { id: 'tp1', contact_id: 'ct1', deal_id: 'd1', channel: 'LinkedIn', direction: 'Sent', outcome: 'Replied', note: 'Sent introductory message highlighting our healthtech pipeline benchmarks.', user_id: 'u1', occurred_at: '2026-11-12 10:30' },
+      { id: 'tp2', contact_id: 'ct1', deal_id: 'd1', channel: 'Meeting', direction: 'Received', outcome: 'Interested', note: 'Discovery call completed. Elena is excited about our multi-channel cadence.', user_id: 'u1', occurred_at: '2026-11-16 14:00' },
+      { id: 'tp3', contact_id: 'ct1', deal_id: 'd1', channel: 'Email', direction: 'Sent', outcome: 'Meeting booked', note: 'Sent commercial proposal for 1 Enterprise Pod ($48k ARR).', user_id: 'u1', occurred_at: '2026-11-20 09:15' },
+      { id: 'tp4', contact_id: 'ct2', deal_id: 'd2', channel: 'Email', direction: 'Sent', outcome: 'Replied', note: 'Marcus replied asking for references in E-commerce.', user_id: 'u2', occurred_at: '2026-11-13 11:00' },
+      { id: 'tp5', contact_id: 'ct2', deal_id: 'd2', channel: 'Call', direction: 'Sent', outcome: 'Interested', note: '15-min alignment call. Walked through deliverability rates and response stats.', user_id: 'u2', occurred_at: '2026-11-18 16:30' },
+      { id: 'tp6', contact_id: 'ct4', deal_id: 'd4', channel: 'Call', direction: 'Received', outcome: 'Meeting booked', note: 'Devin called back after seeing our conference slide.', user_id: 'u1', occurred_at: '2026-11-16 15:00' },
+      { id: 'tp7', contact_id: 'ct8', deal_id: 'd7', channel: 'Meeting', direction: 'Received', outcome: 'Interested', note: 'Final executive sign-off meeting. Contract confirmed!', user_id: 'u3', occurred_at: '2026-11-14 11:00' }
+    ];
+
+    // Main CRM Application Object
+    const App = {
+      // State
+      users: loadStorage('users', SEED_USERS),
+      currentUser: loadStorage('current_user', SEED_USERS[0]),
+      pipelines: loadStorage('pipelines', SEED_PIPELINES),
+      stages: loadStorage('stages', SEED_STAGES),
+      companies: loadStorage('companies', SEED_COMPANIES),
+      contacts: loadStorage('contacts', SEED_CONTACTS),
+      deals: loadStorage('deals', SEED_DEALS),
+      products: loadStorage('products', SEED_PRODUCTS),
+      tasks: loadStorage('tasks', SEED_TASKS),
+      touchpoints: loadStorage('touchpoints', SEED_TOUCHPOINTS),
+      templates: loadStorage('templates', SEED_TEMPLATES),
+      
+      currentModule: 'pipelines',
+      activePipelineId: 'outreach',
+      viewMode: 'board',
+      filterOwner: 'all',
+      filterOverdue: false,
+      contactsFilter: 'all',
+      selectedContacts: new Set(),
+      activeRecordId: null,
+      activeRecordTab: 'timeline',
+      draggedDealId: null,
+      pendingWonDealId: null,
+      pendingLostDealId: null,
+      outreachSelectedChannel: 'Email',
+
+      init() {
+        this.renderUser();
+        this.renderNotifications();
+        this.renderPipelinesHeader();
+        this.renderBoard();
+        this.renderHome();
+        this.renderContacts();
+        this.renderCompanies();
+        this.renderProducts();
+        this.renderActivities();
+        this.renderReports();
+        this.setupKeyboard();
+      },
+
+      save(key) {
+        saveStorage(key, this[key]);
+      },
+
+      navigate(module) {
+        this.currentModule = module;
+        document.getElementById('module-breadcrumb').textContent = module === 'home' ? 'Home Dashboard' : module;
+        
+        // Hide all views
+        document.querySelectorAll('.module-view').forEach(el => el.classList.add('hidden'));
+        
+        // Show target view
+        const target = document.getElementById('view-' + module);
+        if (target) target.classList.remove('hidden');
+
+        // Update sidebar nav active classes
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          if (btn.dataset.module === module) {
+            btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 transition';
+          } else {
+            btn.className = 'nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition';
+          }
+        });
+
+        // Trigger refreshes
+        if (module === 'home') this.renderHome();
+        if (module === 'pipelines') this.renderBoard();
+        if (module === 'contacts') this.renderContacts();
+        if (module === 'reports') this.renderReports();
+      },
+
+      getUser(id) {
+        return this.users.find(u => u.id === id) || { name: 'Sama Rep', avatar: '' };
+      },
+      getCompany(id) {
+        return this.companies.find(c => c.id === id) || { name: 'Direct Lead', website: '' };
+      },
+      getContact(id) {
+        return this.contacts.find(c => c.id === id) || { first_name: 'Lead', last_name: '', email: '', phone: '' };
+      },
+      getStage(id) {
+        return this.stages.find(s => s.id === id) || { name: 'Stage', color: '#94a3b8', probability: 0, type: 'open' };
+      },
+
+      renderUser() {
+        document.getElementById('current-user-avatar').src = this.currentUser.avatar;
+        document.getElementById('current-user-name').textContent = this.currentUser.name;
+        document.getElementById('current-user-fullname').textContent = this.currentUser.name;
+        document.getElementById('current-user-role').textContent = `${this.currentUser.role} • ${this.currentUser.email}`;
+
+        // Switch list
+        const list = document.getElementById('user-switch-list');
+        list.innerHTML = this.users.map(u => `
+          <button onclick="App.switchUser('${u.id}')" class="w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-teal-50 ${u.id === this.currentUser.id ? 'font-bold text-teal-700' : 'text-slate-600'}">
+            <div class="flex items-center space-x-2">
+              <img src="${u.avatar}" class="w-5 h-5 rounded-full object-cover" />
+              <span>${u.name}</span>
+            </div>
+            <span class="text-[10px] text-slate-400">${u.role}</span>
+          </button>
+        `).join('');
+
+        // Owner filter dropdown
+        const ownerSelect = document.getElementById('filter-owner');
+        ownerSelect.innerHTML = `<option value="all">All Owners</option>` + this.users.map(u => `<option value="${u.id}">${u.name}</option>`).join('');
+      },
+
+      switchUser(userId) {
+        const u = this.users.find(x => x.id === userId);
+        if (u) {
+          this.currentUser = u;
+          this.save('current_user');
+          this.renderUser();
+          this.toggleUserMenu(false);
+          this.renderBoard();
+          this.renderHome();
+          this.showToast(`Switched active user to ${u.name}`);
+        }
+      },
+
+      toggleUserMenu(force) {
+        const m = document.getElementById('user-menu');
+        if (force !== undefined) m.classList.toggle('hidden', !force);
+        else m.classList.toggle('hidden');
+      },
+      toggleNotifications(force) {
+        const m = document.getElementById('notifications-menu');
+        if (force !== undefined) m.classList.toggle('hidden', !force);
+        else m.classList.toggle('hidden');
+      },
+      toggleQuickCreate(force) {
+        const m = document.getElementById('quick-create-menu');
+        if (force !== undefined) m.classList.toggle('hidden', !force);
+        else m.classList.toggle('hidden');
+      },
+
+      renderNotifications() {
+        const today = '2026-11-27';
+        const overdue = this.tasks.filter(t => t.due_at < today && t.status !== 'Completed');
+        const badge = document.getElementById('notif-badge');
+        badge.classList.toggle('hidden', overdue.length === 0);
+
+        const list = document.getElementById('notifications-list');
+        if (overdue.length === 0) {
+          list.innerHTML = `<div class="py-4 text-center text-slate-400">All tasks up to date!</div>`;
+          return;
+        }
+        list.innerHTML = overdue.map(t => `
+          <div class="p-2 bg-red-50 border border-red-200 rounded-lg text-slate-700">
+            <div class="flex items-center justify-between text-[10px] font-bold text-red-700">
+              <span>Overdue Follow-up</span>
+              <span>${t.due_at}</span>
+            </div>
+            <div class="font-semibold text-xs mt-0.5">${t.subject}</div>
+            <div class="mt-1 flex items-center justify-between text-[10px]">
+              <span class="text-slate-400">Owner: ${this.getUser(t.owner_id).name}</span>
+              <button onclick="App.completeTask('${t.id}')" class="text-teal-700 font-bold hover:underline">Mark Done</button>
+            </div>
+          </div>
+        `).join('');
+      },
+
+      completeTask(taskId) {
+        const t = this.tasks.find(x => x.id === taskId);
+        if (t) {
+          t.status = 'Completed';
+          this.save('tasks');
+          this.renderNotifications();
+          this.renderHome();
+          this.renderActivities();
+          this.showToast('Task marked complete!');
+        }
+      },
+
+      // Pipelines
+      setPipeline(pipelineId) {
+        this.activePipelineId = pipelineId;
+        this.renderBoard();
+      },
+      setViewMode(mode) {
+        this.viewMode = mode;
+        document.getElementById('board-container').classList.toggle('hidden', mode !== 'board');
+        document.getElementById('list-container').classList.toggle('hidden', mode !== 'list');
+        document.getElementById('view-mode-board').className = mode === 'board' ? 'p-1 rounded bg-white shadow-xs text-teal-600' : 'p-1 rounded text-slate-500';
+        document.getElementById('view-mode-list').className = mode === 'list' ? 'p-1 rounded bg-white shadow-xs text-teal-600' : 'p-1 rounded text-slate-500';
+        this.renderBoard();
+      },
+      filterDeals() {
+        this.filterOwner = document.getElementById('filter-owner').value;
+        this.renderBoard();
+      },
+      toggleOverdueFilter() {
+        this.filterOverdue = !this.filterOverdue;
+        const btn = document.getElementById('filter-overdue-btn');
+        const dot = document.getElementById('overdue-dot');
+        if (this.filterOverdue) {
+          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border border-red-300 bg-red-50 text-red-700 flex items-center space-x-1.5 transition';
+          dot.className = 'w-2 h-2 rounded-full bg-red-500';
+        } else {
+          btn.className = 'px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 transition';
+          dot.className = 'w-2 h-2 rounded-full bg-slate-300';
+        }
+        this.renderBoard();
+      },
+
+      renderPipelinesHeader() {
+        document.getElementById('pipeline-selector').value = this.activePipelineId;
+      },
+
+      getFilteredDeals() {
+        const today = '2026-11-27';
+        return this.deals.filter(d => {
+          if (this.activePipelineId !== 'master' && d.pipeline_id !== this.activePipelineId) return false;
+          if (this.filterOwner !== 'all' && d.owner_id !== this.filterOwner) return false;
+          if (this.filterOverdue && d.closing_date >= today) return false;
+          return true;
+        });
+      },
+
+      renderBoard() {
+        const filtered = this.getFilteredDeals();
+        const totalSum = filtered.reduce((acc, d) => acc + d.amount, 0);
+        document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Deals`;
+        document.getElementById('pipeline-deals-sum').textContent = `$${totalSum.toLocaleString()}`;
+        document.getElementById('badge-deals').textContent = this.deals.length;
+
+        const stages = this.activePipelineId === 'master' 
+          ? this.stages 
+          : this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a,b) => a.order - b.order);
+
+        const container = document.getElementById('board-container');
+        container.innerHTML = stages.map(stage => {
+          const colDeals = filtered.filter(d => d.stage_id === stage.id);
+          const colSum = colDeals.reduce((sum, d) => sum + d.amount, 0);
+
+          return `
+            <div class="kanban-col flex flex-col rounded-xl bg-slate-200/60 border border-slate-200" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
+              <!-- Stage Header -->
+              <div class="p-3 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between sticky top-0 z-10 shadow-xs">
+                <div class="flex items-center space-x-2">
+                  <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${stage.color}"></span>
+                  <span class="font-semibold text-xs text-slate-800 truncate max-w-[130px]">${stage.name}</span>
+                  <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
+                </div>
+                <div class="flex items-center space-x-1">
+                  <span class="text-[11px] font-bold text-slate-500">$${colSum > 1000 ? (colSum/1000).toFixed(0) + 'k' : colSum}</span>
+                  <button onclick="App.quickAddDealToStage('${stage.id}')" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition" title="Add deal to stage">+</button>
+                </div>
+              </div>
+
+              <!-- Deal Cards -->
+              <div class="p-2 flex-1 overflow-y-auto space-y-2.5 min-h-[140px]">
+                ${colDeals.map(d => {
+                  const company = this.getCompany(d.company_id);
+                  const contact = this.getContact(d.contact_id);
+                  const owner = this.getUser(d.owner_id);
+                  const isOverdue = d.closing_date < '2026-11-27' && stage.type === 'open';
+
+                  return `
+                    <div
+                      id="card-${d.id}"
+                      draggable="true"
+                      ondragstart="App.onDragStart('${d.id}')"
+                      onclick="App.openRecordDetail('${d.id}')"
+                      class="deal-card bg-white p-3 rounded-xl border border-slate-200 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
+                    >
+                      ${this.activePipelineId === 'master' ? `
+                        <div class="mb-1"><span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded ${d.pipeline_id === 'outreach' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}">${d.pipeline_id}</span></div>
+                      ` : ''}
+                      <div class="font-semibold text-xs text-slate-900 leading-snug line-clamp-2">${d.title}</div>
+                      <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
+                        <span class="font-medium text-slate-700">${company.name}</span>
+                        <span>•</span>
+                        <span class="truncate">${contact.first_name} ${contact.last_name}</span>
+                      </div>
+                      ${d.tags && d.tags.length ? `
+                        <div class="flex flex-wrap gap-1 mt-2">
+                          ${d.tags.map(t => `<span class="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded">${t}</span>`).join('')}
+                        </div>
+                      ` : ''}
+                      <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <div class="font-bold text-xs text-slate-900">${d.currency}${d.amount.toLocaleString()}</div>
+                        <div class="flex items-center space-x-2">
+                          <span class="text-[10px] font-medium ${isOverdue ? 'text-red-600 bg-red-50 px-1.5 py-0.2 rounded font-bold' : 'text-slate-400'}">${d.closing_date.slice(5)}</span>
+                          <img src="${owner.avatar}" title="Owner: ${owner.name}" class="w-5 h-5 rounded-full object-cover border border-slate-200" />
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+                ${colDeals.length === 0 ? `<div class="h-24 border-2 border-dashed border-slate-200 rounded-xl flex items-center justify-center text-[11px] text-slate-400">Empty stage</div>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // List View Rows
+        const tbody = document.getElementById('list-deals-tbody');
+        tbody.innerHTML = filtered.map(d => {
+          const st = this.getStage(d.stage_id);
+          const comp = this.getCompany(d.company_id);
+          const ct = this.getContact(d.contact_id);
+          const owner = this.getUser(d.owner_id);
+
+          return `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="py-2.5 px-3 font-semibold text-slate-900 cursor-pointer hover:text-teal-600" onclick="App.openRecordDetail('${d.id}')">${d.title}</td>
+              <td class="py-2.5 px-3 text-slate-600">${comp.name} (${ct.first_name})</td>
+              <td class="py-2.5 px-3">
+                <span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span>
+              </td>
+              <td class="py-2.5 px-3 font-bold">${d.currency}${d.amount.toLocaleString()}</td>
+              <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
+              <td class="py-2.5 px-3 text-slate-700">${owner.name}</td>
+              <td class="py-2.5 px-3 text-right">
+                <button onclick="App.openRecordDetail('${d.id}')" class="text-teal-600 hover:text-teal-800 font-semibold">Open</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      },
+
+      onDragStart(dealId) {
+        this.draggedDealId = dealId;
+      },
+      onDragOver(e, stageId) {
+        e.preventDefault();
+      },
+      onDrop(e, targetStageId) {
+        e.preventDefault();
+        if (!this.draggedDealId) return;
+
+        const deal = this.deals.find(d => d.id === this.draggedDealId);
+        if (!deal || deal.stage_id === targetStageId) return;
+
+        const targetStage = this.stages.find(s => s.id === targetStageId);
+        if (!targetStage) return;
+
+        // Check Won
+        if (targetStage.type === 'won') {
+          this.pendingWonDealId = deal.id;
+          this.openWonModal(deal);
+          this.draggedDealId = null;
+          return;
+        }
+
+        // Check Lost
+        if (targetStage.type === 'lost') {
+          this.pendingLostDealId = deal.id;
+          this.openLostModal(deal);
+          this.draggedDealId = null;
+          return;
+        }
+
+        const oldStageId = deal.stage_id;
+        deal.stage_id = targetStageId;
+        deal.probability = targetStage.probability;
+        this.save('deals');
+        this.renderBoard();
+        this.renderHome();
+
+        this.showToast(`Moved "${deal.title}" to ${targetStage.name}`, () => {
+          deal.stage_id = oldStageId;
+          this.save('deals');
+          this.renderBoard();
+          this.renderHome();
+        });
+
+        this.draggedDealId = null;
+      },
+
+      openWonModal(deal) {
+        document.getElementById('won-deal-title').textContent = deal.title;
+        document.getElementById('won-amount-input').value = deal.amount;
+        document.getElementById('modal-won').classList.remove('hidden');
+      },
+      closeWonModal() {
+        document.getElementById('modal-won').classList.add('hidden');
+      },
+      confirmWonDeal() {
+        const deal = this.deals.find(d => d.id === this.pendingWonDealId);
+        if (deal) {
+          deal.stage_id = 's7';
+          deal.amount = Number(document.getElementById('won-amount-input').value) || deal.amount;
+          deal.closing_date = document.getElementById('won-date-input').value || '2026-11-27';
+          deal.probability = 100;
+          this.save('deals');
+          this.closeWonModal();
+          this.renderBoard();
+          this.renderHome();
+          this.showToast(`🎉 Deal Won for $${deal.amount.toLocaleString()}!`);
+        }
+      },
+
+      openLostModal(deal) {
+        document.getElementById('lost-deal-title').textContent = deal.title;
+        document.getElementById('modal-lost').classList.remove('hidden');
+      },
+      closeLostModal() {
+        document.getElementById('modal-lost').classList.add('hidden');
+      },
+      confirmLostDeal() {
+        const deal = this.deals.find(d => d.id === this.pendingLostDealId);
+        if (deal) {
+          deal.stage_id = 's8';
+          deal.lost_reason = document.getElementById('lost-reason-select').value;
+          deal.probability = 0;
+          this.save('deals');
+          this.closeLostModal();
+          this.renderBoard();
+          this.renderHome();
+          this.showToast(`Deal marked as Lost (${deal.lost_reason})`);
+        }
+      },
+
+      // Record Details Slide-over
+      openRecordDetail(dealId) {
+        this.activeRecordId = dealId;
+        const deal = this.deals.find(d => d.id === dealId);
+        if (!deal) return;
+
+        const comp = this.getCompany(deal.company_id);
+        const ct = this.getContact(deal.contact_id);
+
+        document.getElementById('slideover-title').textContent = deal.title;
+        document.getElementById('slideover-title-sub').textContent = comp.name;
+        document.getElementById('slideover-meta').textContent = `${comp.name} • ${ct.first_name} ${ct.last_name} (${ct.title})`;
+        document.getElementById('slideover-amount').textContent = `${deal.currency}${deal.amount.toLocaleString()}`;
+        document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date}`;
+
+        // Chevrons
+        const pStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id).sort((a,b) => a.order - b.order);
+        const chevronsBar = document.getElementById('slideover-chevrons');
+        const currIdx = pStages.findIndex(s => s.id === deal.stage_id);
+
+        chevronsBar.innerHTML = pStages.map((st, idx) => {
+          const isCurr = st.id === deal.stage_id;
+          const isPast = idx < currIdx;
+          const bg = isCurr ? 'bg-teal-600 text-white font-bold' : isPast ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-500 hover:bg-slate-200';
+          return `
+            <button onclick="App.setDealStageFromChevron('${deal.id}', '${st.id}')" class="chevron-step py-1 text-[10px] font-semibold transition shrink-0 ${bg}">
+              <span>${st.name}</span>
+            </button>
+          `;
+        }).join('');
+
+        this.setRecordTab('timeline');
+        document.getElementById('slideover-backdrop').classList.remove('hidden');
+      },
+      closeRecordDetail() {
+        document.getElementById('slideover-backdrop').classList.add('hidden');
+      },
+
+      setDealStageFromChevron(dealId, targetStageId) {
+        const deal = this.deals.find(d => d.id === dealId);
+        const st = this.stages.find(s => s.id === targetStageId);
+        if (deal && st) {
+          if (st.type === 'won') {
+            this.pendingWonDealId = deal.id;
+            this.openWonModal(deal);
+            return;
+          }
+          if (st.type === 'lost') {
+            this.pendingLostDealId = deal.id;
+            this.openLostModal(deal);
+            return;
+          }
+          deal.stage_id = targetStageId;
+          deal.probability = st.probability;
+          this.save('deals');
+          this.openRecordDetail(dealId);
+          this.renderBoard();
+          this.renderHome();
+          this.showToast(`Moved to ${st.name}`);
+        }
+      },
+
+      setRecordTab(tab) {
+        this.activeRecordTab = tab;
+        ['timeline', 'notes', 'activities', 'outreach'].forEach(t => {
+          const btn = document.getElementById('btn-tab-' + t);
+          if (btn) {
+            btn.className = t === tab ? 'h-full border-b-2 border-teal-600 text-teal-700 font-bold' : 'h-full border-b-2 border-transparent text-slate-500';
+          }
+        });
+
+        const deal = this.deals.find(d => d.id === this.activeRecordId);
+        const ct = deal ? this.getContact(deal.contact_id) : this.contacts[0];
+        const comp = deal ? this.getCompany(deal.company_id) : this.companies[0];
+
+        const container = document.getElementById('slideover-tab-content');
+        if (tab === 'timeline') {
+          const touches = this.touchpoints.filter(tp => tp.deal_id === this.activeRecordId || tp.contact_id === ct.id);
+          container.innerHTML = `
+            <div class="space-y-3">
+              <div class="font-bold text-slate-800 mb-2">Chronological Touchpoint History</div>
+              ${touches.map(tp => `
+                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-teal-700">${tp.channel} (${tp.direction})</span>
+                    <span class="text-[10px] bg-slate-200 px-1.5 py-0.2 rounded font-semibold">${tp.outcome}</span>
+                  </div>
+                  <p class="text-slate-600 text-[11px]">${tp.note}</p>
+                  <div class="text-[10px] text-slate-400">${tp.occurred_at}</div>
+                </div>
+              `).join('')}
+              ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400">No touches logged yet.</div>` : ''}
+            </div>
+          `;
+        } else if (tab === 'notes') {
+          container.innerHTML = `
+            <div class="space-y-3">
+              <textarea id="record-new-note" rows="3" placeholder="Add an internal note..." class="w-full border rounded-xl p-2.5 bg-slate-50 text-xs"></textarea>
+              <button onclick="App.addNoteToRecord()" class="px-3 py-1.5 bg-teal-600 text-white rounded-lg font-semibold">Add Note</button>
+            </div>
+          `;
+        } else if (tab === 'activities') {
+          const rTasks = this.tasks.filter(t => t.related_id === this.activeRecordId);
+          container.innerHTML = `
+            <div class="space-y-3">
+              <div class="font-bold text-slate-800">Linked Tasks</div>
+              ${rTasks.map(t => `
+                <div class="p-2.5 border rounded-lg flex items-center justify-between">
+                  <div>
+                    <div class="font-semibold text-slate-800">${t.subject}</div>
+                    <div class="text-[10px] text-slate-400">Due: ${t.due_at} • Priority: ${t.priority}</div>
+                  </div>
+                  <span class="text-[10px] bg-slate-100 px-2 py-0.5 rounded font-semibold">${t.status}</span>
+                </div>
+              `).join('')}
+              ${rTasks.length === 0 ? `<div class="py-4 text-center text-slate-400">No tasks linked.</div>` : ''}
+            </div>
+          `;
+        } else if (tab === 'outreach') {
+          container.innerHTML = `
+            <div class="space-y-3">
+              <div class="p-3 bg-teal-50 border border-teal-200 rounded-xl">
+                <div class="font-bold text-teal-900">Personalized Message Preview</div>
+                <p class="text-[11px] text-teal-800">Tokens replaced: {{first_name}} -> ${ct.first_name}, {{company}} -> ${comp.name}, {{owner}} -> ${this.currentUser.name}</p>
+              </div>
+              ${this.templates.map(tmpl => {
+                const body = tmpl.body
+                  .replace(/\{\{first_name\}\}/g, ct.first_name)
+                  .replace(/\{\{company\}\}/g, comp.name)
+                  .replace(/\{\{owner\}\}/g, this.currentUser.name);
+                return `
+                  <div class="p-3 border rounded-xl bg-white space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-800">${tmpl.name}</span>
+                      <button onclick="navigator.clipboard.writeText(\`${body.replace(/`/g, '\\`')}\`); App.showToast('Copied to clipboard!')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-medium">Copy</button>
+                    </div>
+                    <pre class="text-[11px] text-slate-600 font-sans whitespace-pre-wrap bg-slate-50 p-2 rounded">${body}</pre>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }
+      },
+
+      addNoteToRecord() {
+        const val = document.getElementById('record-new-note').value;
+        if (val.trim()) {
+          this.showToast('Note added to record');
+          document.getElementById('record-new-note').value = '';
+        }
+      },
+
+      // Home Dashboard
+      renderHome() {
+        document.getElementById('home-greeting').textContent = `Good afternoon, ${this.currentUser.name} 👋`;
+
+        const openDeals = this.deals.filter(d => this.getStage(d.stage_id).type === 'open');
+        const wonDeals = this.deals.filter(d => this.getStage(d.stage_id).type === 'won');
+        const pipelineVal = openDeals.reduce((sum, d) => sum + d.amount, 0);
+        const wonVal = wonDeals.reduce((sum, d) => sum + d.amount, 0);
+
+        document.getElementById('home-stat-pipeline').textContent = `$${pipelineVal.toLocaleString()}`;
+        document.getElementById('home-stat-won').textContent = `$${wonVal.toLocaleString()}`;
+
+        const todayTasks = this.tasks.filter(t => t.owner_id === this.currentUser.id && t.due_at === '2026-11-27' && t.status !== 'Completed');
+        const overdueTasks = this.tasks.filter(t => t.owner_id === this.currentUser.id && t.due_at < '2026-11-27' && t.status !== 'Completed');
+
+        document.getElementById('home-stat-tasks').textContent = todayTasks.length;
+        document.getElementById('home-stat-overdue').textContent = overdueTasks.length;
+
+        const tasksList = document.getElementById('home-today-tasks');
+        tasksList.innerHTML = todayTasks.map(t => `
+          <div class="py-2.5 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <input type="checkbox" onchange="App.completeTask('${t.id}')" class="rounded border-slate-300 text-teal-600" />
+              <span class="font-medium text-slate-800">${t.subject}</span>
+            </div>
+            <span class="text-[10px] bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded">${t.priority}</span>
+          </div>
+        `).join('') || `<div class="py-4 text-center text-slate-400">No pending follow-ups for today!</div>`;
+
+        const stream = document.getElementById('home-activity-stream');
+        stream.innerHTML = this.touchpoints.slice(0, 6).map(tp => `
+          <div class="flex space-x-2">
+            <span class="w-2 h-2 rounded-full bg-teal-500 mt-1.5 shrink-0"></span>
+            <div>
+              <div class="font-semibold text-slate-800">${tp.channel} (${tp.outcome})</div>
+              <div class="text-[11px] text-slate-500">${tp.note}</div>
+              <div class="text-[10px] text-slate-400">${tp.occurred_at}</div>
+            </div>
+          </div>
+        `).join('');
+      },
+
+      // Contacts Module
+      setContactsFilter(filter) {
+        this.contactsFilter = filter;
+        ['all', 'my', 'unreached'].forEach(f => {
+          const btn = document.getElementById('btn-contacts-' + f);
+          if (btn) btn.className = f === filter ? 'px-2.5 py-1 rounded bg-white font-semibold text-teal-700 shadow-xs' : 'px-2.5 py-1 rounded text-slate-500';
+        });
+        this.renderContacts();
+      },
+      renderContacts() {
+        document.getElementById('badge-contacts').textContent = this.contacts.length;
+        const q = (document.getElementById('contacts-search')?.value || '').toLowerCase();
+
+        const filtered = this.contacts.filter(c => {
+          if (this.contactsFilter === 'my' && c.owner_id !== this.currentUser.id) return false;
+          if (this.contactsFilter === 'unreached' && (c.outreach_touches || 0) > 0) return false;
+          if (q) {
+            const name = `${c.first_name} ${c.last_name}`.toLowerCase();
+            if (!name.includes(q) && !c.email.toLowerCase().includes(q)) return false;
+          }
+          return true;
+        });
+
+        const tbody = document.getElementById('contacts-tbody');
+        tbody.innerHTML = filtered.map(c => {
+          const comp = this.getCompany(c.company_id);
+          const owner = this.getUser(c.owner_id);
+          const isSelected = this.selectedContacts.has(c.id);
+
+          return `
+            <tr class="hover:bg-slate-50 transition ${isSelected ? 'bg-teal-50/60' : ''}">
+              <td class="py-2.5 px-3">
+                <input type="checkbox" onchange="App.toggleContactSelect('${c.id}', this.checked)" ${isSelected ? 'checked' : ''} />
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="font-semibold text-slate-800 flex items-center space-x-2">
+                  <span class="w-6 h-6 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px]">${c.first_name[0]}${c.last_name[0]}</span>
+                  <span>${c.first_name} ${c.last_name}</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="font-medium text-slate-700">${comp.name}</div>
+                <div class="text-[10px] text-slate-400">${c.title}</div>
+              </td>
+              <td class="py-2.5 px-3 text-slate-600">
+                <div>${c.email}</div>
+                <div class="text-[10px] text-slate-400">${c.phone}</div>
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status}</span>
+                <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches</div>
+              </td>
+              <td class="py-2.5 px-3 text-slate-600">${owner.name}</td>
+              <td class="py-2.5 px-3 text-right">
+                <button onclick="App.openOutreachModal('${c.id}')" class="px-2 py-1 bg-teal-50 text-teal-700 font-semibold rounded hover:bg-teal-100">Log Outreach</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      },
+
+      toggleContactSelect(id, checked) {
+        if (checked) this.selectedContacts.add(id);
+        else this.selectedContacts.delete(id);
+        this.updateContactsBulkBar();
+      },
+      toggleAllContactsSelect(checked) {
+        if (checked) {
+          this.contacts.forEach(c => this.selectedContacts.add(c.id));
+        } else {
+          this.selectedContacts.clear();
+        }
+        this.renderContacts();
+        this.updateContactsBulkBar();
+      },
+      updateContactsBulkBar() {
+        const bar = document.getElementById('contacts-bulk-bar');
+        const count = document.getElementById('contacts-bulk-count');
+        if (this.selectedContacts.size > 0) {
+          bar.classList.remove('hidden');
+          count.textContent = `${this.selectedContacts.size} contacts selected`;
+        } else {
+          bar.classList.add('hidden');
+        }
+      },
+      clearContactSelection() {
+        this.selectedContacts.clear();
+        document.getElementById('contacts-select-all').checked = false;
+        this.renderContacts();
+        this.updateContactsBulkBar();
+      },
+      bulkDeleteContacts() {
+        if (!confirm(`Delete ${this.selectedContacts.size} contacts?`)) return;
+        this.contacts = this.contacts.filter(c => !this.selectedContacts.has(c.id));
+        this.save('contacts');
+        this.clearContactSelection();
+        this.showToast('Selected contacts deleted');
+      },
+
+      // Companies
+      renderCompanies() {
+        document.getElementById('badge-companies').textContent = this.companies.length;
+        const grid = document.getElementById('companies-grid');
+        grid.innerHTML = this.companies.map(co => {
+          const lContacts = this.contacts.filter(c => c.company_id === co.id);
+          const lDeals = this.deals.filter(d => d.company_id === co.id);
+          const sum = lDeals.reduce((s, d) => s + d.amount, 0);
+
+          return `
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50/30 transition">
+              <div class="flex items-start justify-between">
+                <div>
+                  <h3 class="font-bold text-xs text-slate-900">${co.name}</h3>
+                  <div class="text-[11px] text-teal-600 mt-0.5">${co.website.replace('https://', '')}</div>
+                </div>
+                <span class="text-[10px] bg-slate-200 px-2 py-0.5 rounded font-medium">${co.industry}</span>
+              </div>
+              <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-center text-xs">
+                <div><div class="text-[10px] text-slate-400">Contacts</div><div class="font-bold">${lContacts.length}</div></div>
+                <div><div class="text-[10px] text-slate-400">Deals</div><div class="font-bold">${lDeals.length}</div></div>
+                <div><div class="text-[10px] text-slate-400">Pipeline</div><div class="font-bold text-teal-600">$${sum > 1000 ? (sum/1000).toFixed(0)+'k' : sum}</div></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      },
+
+      // Products
+      renderProducts() {
+        const grid = document.getElementById('products-grid');
+        grid.innerHTML = this.products.map(p => `
+          <div class="p-4 rounded-xl border border-slate-200 bg-slate-50">
+            <div class="flex items-start justify-between">
+              <div class="font-bold text-xs text-slate-900">${p.name}</div>
+              <div class="text-sm font-extrabold text-teal-600">$${p.price.toLocaleString()}</div>
+            </div>
+            <p class="text-xs text-slate-500 mt-2 leading-relaxed">${p.description}</p>
+          </div>
+        `).join('');
+      },
+
+      // Activities
+      setActivitiesTab(tab) {
+        ['tasks', 'calls', 'calendar'].forEach(t => {
+          const btn = document.getElementById('btn-act-' + t);
+          if (btn) btn.className = t === tab ? 'px-3 py-1 rounded bg-white font-semibold text-teal-700 shadow-xs' : 'px-3 py-1 rounded text-slate-500';
+        });
+        const container = document.getElementById('activities-content');
+        if (tab === 'tasks') {
+          container.innerHTML = `
+            <div class="space-y-2">
+              ${this.tasks.map(t => `
+                <div class="p-3 border rounded-xl flex items-center justify-between ${t.status === 'Completed' ? 'opacity-60 bg-slate-50' : 'bg-white'}">
+                  <div class="flex items-center space-x-3">
+                    <input type="checkbox" onchange="App.completeTask('${t.id}')" ${t.status === 'Completed' ? 'checked' : ''} />
+                    <div>
+                      <div class="font-semibold text-xs ${t.status === 'Completed' ? 'line-through text-slate-400' : 'text-slate-800'}">${t.subject}</div>
+                      <div class="text-[10px] text-slate-400">Due: ${t.due_at} • Priority: ${t.priority}</div>
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else if (tab === 'calls') {
+          container.innerHTML = `
+            <div class="space-y-2">
+              <div class="p-3 bg-white border rounded-xl text-xs">
+                <div class="font-bold text-slate-800">Commercial terms alignment call (28 mins)</div>
+                <p class="text-slate-600 mt-1">Elena Rostova - Agreed on 12-month commitment pending SOC2 review.</p>
+                <div class="text-[10px] text-slate-400 mt-1">2026-11-20 • Owner: Sahil</div>
+              </div>
+            </div>
+          `;
+        } else if (tab === 'calendar') {
+          container.innerHTML = `
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <div class="font-bold text-xs text-slate-700 mb-3">Weekly Schedule (Nov 23 - Nov 29, 2026)</div>
+              <div class="grid grid-cols-7 gap-2 text-center text-xs">
+                <div class="p-2 border rounded bg-white">Mon 23</div>
+                <div class="p-2 border rounded bg-white">Tue 24</div>
+                <div class="p-2 border rounded bg-white">Wed 25</div>
+                <div class="p-2 border rounded bg-white">Thu 26</div>
+                <div class="p-2 border rounded bg-teal-50 border-teal-400 font-bold text-teal-900">Fri 27 (Today)<br><span class="text-[9px] text-red-600">3 tasks</span></div>
+                <div class="p-2 border rounded bg-white">Sat 28</div>
+                <div class="p-2 border rounded bg-white">Sun 29</div>
+              </div>
+            </div>
+          `;
+        }
+      },
+      renderActivities() {
+        this.setActivitiesTab('tasks');
+      },
+
+      // Reports
+      renderReports() {
+        const won = this.deals.filter(d => this.getStage(d.stage_id).type === 'won');
+        const open = this.deals.filter(d => this.getStage(d.stage_id).type === 'open');
+        const lost = this.deals.filter(d => this.getStage(d.stage_id).type === 'lost');
+
+        const wonSum = won.reduce((s, d) => s + d.amount, 0);
+        const openSum = open.reduce((s, d) => s + d.amount, 0);
+
+        document.getElementById('reports-kpi-grid').innerHTML = `
+          <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Revenue Won</div><div class="text-2xl font-bold text-emerald-600 mt-1">$${wonSum.toLocaleString()}</div></div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Active Pipeline</div><div class="text-2xl font-bold text-teal-600 mt-1">$${openSum.toLocaleString()}</div></div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Touchpoints Logged</div><div class="text-2xl font-bold text-slate-800 mt-1">${this.touchpoints.length}</div></div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200"><div class="text-[10px] text-slate-400 uppercase font-semibold">Win Ratio</div><div class="text-2xl font-bold text-indigo-600 mt-1">${Math.round((won.length / (won.length + lost.length || 1))*100)}%</div></div>
+        `;
+
+        // Funnel Bars
+        const funnel = document.getElementById('reports-funnel-bars');
+        funnel.innerHTML = this.stages.filter(s => s.pipeline_id === 'outreach').map(st => {
+          const sDeals = this.deals.filter(d => d.stage_id === st.id);
+          const sSum = sDeals.reduce((sum, d) => sum + d.amount, 0);
+          const pct = Math.min(100, Math.max(10, (sSum / 150000) * 100));
+          return `
+            <div>
+              <div class="flex justify-between text-[11px] mb-1"><span class="font-semibold text-slate-700">${st.name}</span><span class="font-bold">$${sSum.toLocaleString()}</span></div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden"><div class="h-2.5 rounded-full" style="width: ${pct}%; background-color: ${st.color}"></div></div>
+            </div>
+          `;
+        }).join('');
+
+        // Channel distribution
+        const chBars = document.getElementById('reports-channel-bars');
+        const channels = ['Email', 'LinkedIn', 'WhatsApp', 'Call', 'Meeting'];
+        chBars.innerHTML = channels.map(ch => {
+          const count = this.touchpoints.filter(tp => tp.channel === ch).length;
+          const pct = Math.min(100, Math.max(8, (count / 10) * 100));
+          return `
+            <div>
+              <div class="flex justify-between text-[11px] mb-1"><span class="font-semibold text-slate-700">${ch}</span><span class="font-bold">${count} touches</span></div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden"><div class="h-2.5 rounded-full bg-teal-600" style="width: ${pct}%"></div></div>
+            </div>
+          `;
+        }).join('');
+      },
+
+      exportCSVReport() {
+        let csv = 'Deal Title,Pipeline,Stage,Amount,Closing Date,Owner\n';
+        this.deals.forEach(d => {
+          const st = this.getStage(d.stage_id);
+          const u = this.getUser(d.owner_id);
+          csv += `"${d.title}","${d.pipeline_id}","${st.name}",${d.amount},"${d.closing_date}","${u.name}"\n`;
+        });
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sama_crm_report_${new Date().toISOString().slice(0,10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+
+      exportJSONBackup() {
+        const payload = {
+          export_date: new Date().toISOString(),
+          users: this.users,
+          pipelines: this.pipelines,
+          stages: this.stages,
+          companies: this.companies,
+          contacts: this.contacts,
+          deals: this.deals,
+          products: this.products,
+          tasks: this.tasks,
+          touchpoints: this.touchpoints
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sama_crm_backup_${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.showToast('JSON backup downloaded');
+      },
+
+      resetDemoData() {
+        if (!confirm('Reset CRM to original seeded state?')) return;
+        localStorage.clear();
+        this.users = SEED_USERS;
+        this.currentUser = SEED_USERS[0];
+        this.pipelines = SEED_PIPELINES;
+        this.stages = SEED_STAGES;
+        this.companies = SEED_COMPANIES;
+        this.contacts = SEED_CONTACTS;
+        this.deals = SEED_DEALS;
+        this.products = SEED_PRODUCTS;
+        this.tasks = SEED_TASKS;
+        this.touchpoints = SEED_TOUCHPOINTS;
+        this.templates = SEED_TEMPLATES;
+        this.init();
+        this.showToast('Demo data refreshed!');
+      },
+
+      // Outreach Modal
+      openOutreachModal(contactOrDealId) {
+        document.getElementById('modal-outreach').classList.remove('hidden');
+      },
+      closeOutreachModal() {
+        document.getElementById('modal-outreach').classList.add('hidden');
+      },
+      setOutreachChannel(ch) {
+        this.outreachSelectedChannel = ch;
+        document.querySelectorAll('.channel-btn').forEach(btn => {
+          if (btn.dataset.ch === ch) {
+            btn.className = 'channel-btn py-2 rounded-lg border font-semibold text-center bg-teal-600 text-white';
+          } else {
+            btn.className = 'channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50';
+          }
+        });
+      },
+      saveOutreach() {
+        const channel = this.outreachSelectedChannel;
+        const outcome = document.getElementById('outreach-outcome').value;
+        const note = document.getElementById('outreach-note').value || `Outreach via ${channel}`;
+        const autoCadence = document.getElementById('outreach-autocadence').checked;
+
+        const newTp = {
+          id: 'tp_' + Date.now(),
+          channel,
+          direction: document.getElementById('outreach-direction').value,
+          outcome,
+          note,
+          user_id: this.currentUser.id,
+          occurred_at: '2026-11-27 15:30'
+        };
+        this.touchpoints.unshift(newTp);
+        this.save('touchpoints');
+
+        if (autoCadence) {
+          this.tasks.unshift({
+            id: 'tsk_' + Date.now(),
+            subject: `Follow-up (+3d) via ${channel}`,
+            due_at: '2026-11-30',
+            priority: 'Medium',
+            status: 'Pending',
+            owner_id: this.currentUser.id
+          });
+          this.save('tasks');
+        }
+
+        this.closeOutreachModal();
+        this.renderHome();
+        this.renderActivities();
+        this.showToast(`Outreach logged via ${channel} & follow-up scheduled!`);
+      },
+
+      // Quick Creates
+      quickCreate(type) {
+        this.toggleQuickCreate(false);
+        if (type === 'deal') {
+          const newDeal = {
+            id: 'd_' + Date.now(),
+            title: 'New Outreach Opportunity',
+            contact_id: this.contacts[0].id,
+            company_id: this.companies[0].id,
+            pipeline_id: this.activePipelineId === 'master' ? 'outreach' : this.activePipelineId,
+            stage_id: 's1',
+            amount: 18000,
+            currency: '$',
+            probability: 10,
+            closing_date: '2026-12-25',
+            owner_id: this.currentUser.id,
+            tags: ['New Lead']
+          };
+          this.deals.unshift(newDeal);
+          this.save('deals');
+          this.renderBoard();
+          this.showToast('Created new deal in New Lead');
+        } else if (type === 'contact') {
+          const newCt = {
+            id: 'ct_' + Date.now(),
+            first_name: 'Alex',
+            last_name: 'Morgan',
+            email: 'alex.morgan' + Date.now().toString().slice(-3) + '@example.com',
+            phone: '+1-555-0100',
+            whatsapp: '+15550100',
+            title: 'Director of Growth',
+            company_id: this.companies[0].id,
+            source: 'Outbound',
+            owner_id: this.currentUser.id,
+            status: 'New Lead',
+            outreach_touches: 0
+          };
+          this.contacts.unshift(newCt);
+          this.save('contacts');
+          this.renderContacts();
+          this.showToast('Added contact Alex Morgan');
+        } else if (type === 'company') {
+          const newCo = {
+            id: 'c_' + Date.now(),
+            name: 'New Horizon Corp ' + (this.companies.length + 1),
+            website: 'https://newhorizon.io',
+            industry: 'SaaS',
+            location: 'San Francisco, CA'
+          };
+          this.companies.unshift(newCo);
+          this.save('companies');
+          this.renderCompanies();
+          this.showToast('Added company account');
+        } else if (type === 'task') {
+          this.tasks.unshift({
+            id: 'tsk_' + Date.now(),
+            subject: 'Review outreach message metrics',
+            due_at: '2026-11-27',
+            priority: 'High',
+            status: 'Pending',
+            owner_id: this.currentUser.id
+          });
+          this.save('tasks');
+          this.renderActivities();
+          this.renderHome();
+          this.showToast('Added task due today');
+        }
+      },
+
+      quickAddDealToStage(stageId) {
+        const stage = this.stages.find(s => s.id === stageId);
+        const newDeal = {
+          id: 'd_' + Date.now(),
+          title: 'Outbound Deal - ' + this.contacts[Math.floor(Math.random()*this.contacts.length)].first_name,
+          contact_id: this.contacts[0].id,
+          company_id: this.companies[0].id,
+          pipeline_id: stage ? stage.pipeline_id : 'outreach',
+          stage_id: stageId,
+          amount: 22000,
+          currency: '$',
+          probability: stage ? stage.probability : 20,
+          closing_date: '2026-12-20',
+          owner_id: this.currentUser.id,
+          tags: ['Outreach']
+        };
+        this.deals.unshift(newDeal);
+        this.save('deals');
+        this.renderBoard();
+        this.showToast(`Added deal to "${stage ? stage.name : 'Stage'}"`);
+      },
+
+      // Cmd+K Search
+      openCmdK() {
+        document.getElementById('modal-cmdk').classList.remove('hidden');
+        document.getElementById('cmdk-input').focus();
+        this.onCmdKInput('');
+      },
+      closeCmdK() {
+        document.getElementById('modal-cmdk').classList.add('hidden');
+      },
+      onCmdKInput(val) {
+        const q = val.toLowerCase().trim();
+        const resultsEl = document.getElementById('cmdk-results');
+        if (!q) {
+          resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">Type to search across deals, contacts, companies, tasks...</div>`;
+          return;
+        }
+        let matches = [];
+        this.deals.forEach(d => {
+          if (d.title.toLowerCase().includes(q)) {
+            matches.push({ type: 'Deal', title: d.title, sub: `${d.currency}${d.amount.toLocaleString()}`, action: () => { App.closeCmdK(); App.openRecordDetail(d.id); } });
+          }
+        });
+        this.contacts.forEach(c => {
+          const name = `${c.first_name} ${c.last_name}`;
+          if (name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q)) {
+            matches.push({ type: 'Contact', title: name, sub: c.email, action: () => { App.closeCmdK(); App.navigate('contacts'); } });
+          }
+        });
+        this.companies.forEach(co => {
+          if (co.name.toLowerCase().includes(q)) {
+            matches.push({ type: 'Company', title: co.name, sub: co.industry, action: () => { App.closeCmdK(); App.navigate('companies'); } });
+          }
+        });
+
+        if (matches.length === 0) {
+          resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">No matching records found.</div>`;
+          return;
+        }
+
+        resultsEl.innerHTML = matches.slice(0, 8).map((m, idx) => `
+          <button onclick="App.runCmdAction(${idx})" class="w-full text-left p-2.5 hover:bg-teal-50 rounded-xl flex items-center justify-between transition">
+            <div>
+              <div class="font-semibold text-slate-800">${m.title}</div>
+              <div class="text-[11px] text-slate-400">${m.sub}</div>
+            </div>
+            <span class="text-[10px] font-bold uppercase bg-slate-100 px-2 py-0.5 rounded text-slate-500">${m.type}</span>
+          </button>
+        `).join('');
+
+        this._cmdMatches = matches;
+      },
+      runCmdAction(idx) {
+        if (this._cmdMatches && this._cmdMatches[idx]) {
+          this._cmdMatches[idx].action();
+        }
+      },
+
+      setupKeyboard() {
+        window.addEventListener('keydown', (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            this.openCmdK();
+          } else if (e.key === 'Escape') {
+            this.closeCmdK();
+            this.closeRecordDetail();
+            this.closeWonModal();
+            this.closeLostModal();
+            this.closeOutreachModal();
+            this.toggleUserMenu(false);
+            this.toggleNotifications(false);
+            this.toggleQuickCreate(false);
+          }
+        });
+      },
+
+      toggleSidebar() {
+        const sb = document.getElementById('sidebar');
+        sb.classList.toggle('w-52');
+        sb.classList.toggle('w-16');
+      },
+
+      showToast(msg, undoFn) {
+        const id = 'toast_' + Date.now();
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.id = id;
+        el.className = 'bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center space-x-3 text-xs border border-slate-700 animate-fade-in';
+        el.innerHTML = `
+          <span>${msg}</span>
+          ${undoFn ? `<button id="${id}_btn" class="bg-slate-800 hover:bg-slate-700 text-teal-400 px-2 py-1 rounded font-bold text-[11px]">Undo</button>` : ''}
+        `;
+        container.appendChild(el);
+
+        if (undoFn) {
+          document.getElementById(`${id}_btn`).onclick = () => {
+            undoFn();
+            el.remove();
+          };
+        }
+        setTimeout(() => el.remove(), 4500);
+      }
+    };
+
+    // Initialize application immediately on DOMContentLoaded or load
+    document.addEventListener('DOMContentLoaded', () => App.init());
+    if (document.readyState === 'interactive' || document.readyState === 'complete') {
+      App.init();
+    }
+  </script>
+</body>
+</html>

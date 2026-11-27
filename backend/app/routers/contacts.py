@@ -1,0 +1,69 @@
+from fastapi import APIRouter, HTTPException
+from typing import List, Optional
+import json
+from ..database import get_db
+from ..models import ContactCreate
+
+router = APIRouter(prefix="/api/contacts", tags=["Contacts"])
+
+@router.get("")
+def list_contacts(search: Optional[str] = None, owner_id: Optional[str] = None, unreached: Optional[bool] = False):
+    with get_db() as conn:
+        query = """
+            SELECT ct.*, c.name as company_name, u.name as owner_name
+            FROM contacts ct
+            LEFT JOIN companies c ON ct.company_id = c.id
+            LEFT JOIN users u ON ct.owner_id = u.id
+            WHERE 1=1
+        """
+        params = []
+        if search:
+            query += " AND (ct.first_name LIKE ? OR ct.last_name LIKE ? OR ct.email LIKE ?)"
+            s = f"%{search}%"
+            params.extend([s, s, s])
+        if owner_id and owner_id != "all":
+            query += " AND ct.owner_id = ?"
+            params.append(owner_id)
+        if unreached:
+            query += " AND (ct.outreach_touches = 0 OR ct.outreach_touches IS NULL)"
+        query += " ORDER BY ct.created_at DESC"
+        return conn.execute(query, params).fetchall()
+
+@router.get("/{contact_id}")
+def get_contact(contact_id: str):
+    with get_db() as conn:
+        ct = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        if not ct:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        # Fetch related deals
+        deals = conn.execute("SELECT * FROM deals WHERE contact_id = ?", (contact_id,)).fetchall()
+        touches = conn.execute("SELECT * FROM touchpoints WHERE contact_id = ? ORDER BY occurred_at DESC", (contact_id,)).fetchall()
+        return {"contact": ct, "deals": deals, "touchpoints": touches}
+
+@router.post("")
+def create_contact(payload: ContactCreate):
+    with get_db() as conn:
+        # Duplicate detection
+        if payload.email:
+            existing = conn.execute("SELECT id, first_name, last_name FROM contacts WHERE email = ?", (payload.email,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"A contact with email '{payload.email}' already exists: {existing['first_name']} {existing['last_name']}")
+
+        count = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
+        ct_id = f"ct_{count + 1}"
+        conn.execute("""
+            INSERT INTO contacts (id, first_name, last_name, email, phone, whatsapp, linkedin, title, company_id, source, owner_id, status, tags)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            ct_id, payload.first_name, payload.last_name, payload.email, payload.phone,
+            payload.whatsapp or payload.phone, payload.linkedin, payload.title,
+            payload.company_id, payload.source, payload.owner_id, payload.status,
+            json.dumps(payload.tags)
+        ))
+        return {"id": ct_id, "status": "created"}
+
+@router.delete("/{contact_id}")
+def delete_contact(contact_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+        return {"id": contact_id, "status": "deleted"}
