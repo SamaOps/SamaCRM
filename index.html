@@ -263,53 +263,57 @@
         
         <!-- PIPELINES VIEW -->
         <section id="view-pipelines" class="module-view flex-1 flex flex-col overflow-hidden">
-          <div class="h-13 bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between shrink-0 select-none">
-            <div class="flex items-center space-x-3 overflow-x-auto">
-              <div class="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
-                <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill px-3 py-1.5 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5">
+          <div class="h-[52px] min-h-[52px] bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 select-none gap-4">
+            <!-- Left: Pipeline Selector Pills -->
+            <div class="flex items-center space-x-3 overflow-x-auto no-scrollbar shrink min-w-0 py-1">
+              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0 h-8">
+                <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill h-7 px-3 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-blue-600"></span>
                   <span>Corporate Outreach</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5">
+                <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                   <span>NGO Partners</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5">
+                <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-purple-500"></span>
                   <span>Grants & Fellowship</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5">
+                <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-slate-400"></span>
                   <span>Master Overview</span>
                 </button>
               </div>
 
-              <div class="hidden xl:flex items-center space-x-2 text-xs text-slate-500 shrink-0">
-                <span id="pipeline-deals-count" class="font-semibold text-slate-700">0 Initiatives</span>
-                <span>•</span>
-                <span id="pipeline-deals-sum" class="font-medium text-teal-700 bg-teal-50 px-2 py-0.5 rounded">Active Cadence</span>
+              <div class="hidden lg:flex items-center space-x-2 text-xs shrink-0">
+                <span class="text-slate-300">|</span>
+                <span id="pipeline-deals-count" class="font-semibold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full text-[11px] whitespace-nowrap">0 Initiatives</span>
               </div>
             </div>
 
-            <div class="flex items-center space-x-2">
-              <!-- My Outreach vs All Team Toggle (Bigin Standard) -->
-              <div class="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200 text-xs">
-                <button id="scope-pill-my" onclick="App.setScopeFilter('my')" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition">My Deals</button>
-                <button id="scope-pill-all" onclick="App.setScopeFilter('all')" class="px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition">All Deals</button>
+            <!-- Right: Action & Filter Controls -->
+            <div class="flex items-center space-x-2 shrink-0">
+              <!-- Scope Toggle: My Deals vs All Deals -->
+              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
+                <button id="scope-pill-my" type="button" onclick="App.setScopeFilter('my')" class="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition text-slate-600 hover:text-slate-800">My Deals</button>
+                <button id="scope-pill-all" type="button" onclick="App.setScopeFilter('all')" class="h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition bg-white shadow-xs text-teal-800">All Deals</button>
               </div>
 
-              <select id="filter-owner" onchange="App.filterDeals()" class="bg-white border border-slate-200 rounded-lg text-xs px-2.5 py-1 text-slate-600">
+              <!-- Owner Filter Dropdown -->
+              <select id="filter-owner" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
                 <option value="all">All Owners</option>
               </select>
 
-              <button id="filter-overdue-btn" onclick="App.toggleOverdueFilter()" class="px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5">
+              <!-- Overdue Only Toggle Button -->
+              <button id="filter-overdue-btn" type="button" onclick="App.toggleOverdueFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
                 <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
                 <span>Overdue Only</span>
               </button>
 
-              <div class="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200 text-xs">
-                <button id="view-mode-board" onclick="App.setViewMode('board')" class="px-2.5 py-1 rounded bg-white shadow-xs text-teal-700 font-bold transition">Board</button>
-                <button id="view-mode-list" onclick="App.setViewMode('list')" class="px-2.5 py-1 rounded text-slate-500 hover:text-slate-700 font-medium transition">List</button>
+              <!-- Board / List View Mode Switcher -->
+              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
+                <button id="view-mode-board" type="button" onclick="App.setViewMode('board')" class="h-7 px-2.5 rounded-md text-xs font-bold whitespace-nowrap bg-white shadow-xs text-teal-700 transition">Board</button>
+                <button id="view-mode-list" type="button" onclick="App.setViewMode('list')" class="h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap text-slate-500 hover:text-slate-700 transition">List</button>
               </div>
             </div>
           </div>

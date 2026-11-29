@@ -361,9 +361,9 @@ const App = {
         if (p === 'ngo') colorClass = 'text-emerald-700 font-bold';
         if (p === 'grants') colorClass = 'text-purple-700 font-bold';
         if (p === 'master') colorClass = 'text-teal-800 font-bold';
-        el.className = `pipe-pill px-3 py-1.5 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5`;
+        el.className = `pipe-pill h-7 px-3 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5 whitespace-nowrap`;
       } else {
-        el.className = 'pipe-pill px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5';
+        el.className = 'pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap';
       }
     });
 
@@ -379,13 +379,13 @@ const App = {
     const lBtn = document.getElementById('view-mode-list');
     if (bBtn) {
       bBtn.className = mode === 'board' 
-        ? 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-700 font-bold transition' 
-        : 'px-2.5 py-1 rounded text-slate-500 hover:text-slate-700 font-medium transition';
+        ? 'h-7 px-2.5 rounded-md text-xs font-bold whitespace-nowrap bg-white shadow-xs text-teal-700 transition' 
+        : 'h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap text-slate-500 hover:text-slate-700 transition';
     }
     if (lBtn) {
       lBtn.className = mode === 'list' 
-        ? 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-700 font-bold transition' 
-        : 'px-2.5 py-1 rounded text-slate-500 hover:text-slate-700 font-medium transition';
+        ? 'h-7 px-2.5 rounded-md text-xs font-bold whitespace-nowrap bg-white shadow-xs text-teal-700 transition' 
+        : 'h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap text-slate-500 hover:text-slate-700 transition';
     }
     this.renderBoard();
   },
@@ -401,10 +401,10 @@ const App = {
     const btn = document.getElementById('filter-overdue-btn');
     const dot = document.getElementById('overdue-dot');
     if (this.filterOverdue) {
-      btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border border-red-300 bg-red-50 text-red-700 flex items-center space-x-1.5 transition';
+      btn.className = 'h-8 px-2.5 rounded-lg text-xs font-semibold border border-red-300 bg-red-50 text-red-700 flex items-center space-x-1.5 whitespace-nowrap transition';
       dot.className = 'w-2 h-2 rounded-full bg-red-500';
     } else {
-      btn.className = 'px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 transition';
+      btn.className = 'h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap transition';
       dot.className = 'w-2 h-2 rounded-full bg-slate-300';
     }
     this.renderBoard();
@@ -425,11 +425,11 @@ const App = {
     const myBtn = document.getElementById('scope-pill-my');
     const allBtn = document.getElementById('scope-pill-all');
     if (this.activeScope === 'my') {
-      if (myBtn) myBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
-      if (allBtn) allBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
+      if (myBtn) myBtn.className = 'h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap bg-white shadow-xs text-teal-800 transition';
+      if (allBtn) allBtn.className = 'h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap text-slate-600 hover:text-slate-800 transition';
     } else {
-      if (myBtn) myBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
-      if (allBtn) allBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
+      if (myBtn) myBtn.className = 'h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap text-slate-600 hover:text-slate-800 transition';
+      if (allBtn) allBtn.className = 'h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap bg-white shadow-xs text-teal-800 transition';
     }
   },
 
@@ -444,14 +444,16 @@ const App = {
 
   renderBoard() {
     const filtered = this.getFilteredDeals();
-    document.getElementById('pipeline-deals-count').textContent = `${filtered.length} Initiatives`;
+    const countEl = document.getElementById('pipeline-deals-count');
+    if (countEl) countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'Initiative' : 'Initiatives'}`;
     
     let pipelineName = 'Corporate Outreach';
     if (this.activePipelineId === 'ngo') pipelineName = 'NGO Implementation Partners';
     else if (this.activePipelineId === 'grants') pipelineName = 'Grants / Fellowship Tracker';
     else if (this.activePipelineId === 'master') pipelineName = 'Master View (All Pipelines)';
 
-    document.getElementById('pipeline-deals-sum').textContent = pipelineName;
+    const sumEl = document.getElementById('pipeline-deals-sum');
+    if (sumEl) sumEl.textContent = pipelineName;
     document.getElementById('badge-deals').textContent = this.deals.length;
 
     let stages = [];
