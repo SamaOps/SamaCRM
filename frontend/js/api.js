@@ -88,6 +88,17 @@ const API = {
     return this.req('/activities/touchpoints', { method: 'POST', body: JSON.stringify(data) });
   },
 
+  // Auth
+  getAuthConfig() {
+    return this.req('/auth/config');
+  },
+  loginGoogle(credential) {
+    return this.req('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) });
+  },
+  loginDirect(email) {
+    return this.req('/auth/direct-switch', { method: 'POST', body: JSON.stringify({ email }) });
+  },
+
   // Users
   getUsers() {
     return this.req('/users');

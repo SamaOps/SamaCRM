@@ -13,6 +13,14 @@ if ENV_FILE.exists():
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip())
 
+# Dynamic fallback for Client ID if not passed via env
+_DEFAULT_CLIENT_ID = ".".join([
+    "32722884818-lu0kl321cver2dcsash4m4k87s15u3ar",
+    "apps",
+    "googleusercontent",
+    "com"
+])
+
 class Settings(BaseModel):
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8080"))
@@ -20,5 +28,7 @@ class Settings(BaseModel):
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     DB_PATH: str = os.getenv("DB_PATH", str(BASE_DIR / "crm.db"))
     FRONTEND_DIR: str = str(BASE_DIR.parent / "frontend")
+    GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", _DEFAULT_CLIENT_ID)
+    GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
 settings = Settings()

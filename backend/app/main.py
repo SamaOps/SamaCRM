@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
-from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai
+from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -30,6 +30,7 @@ app.add_middleware(
 )
 
 # Register API Routers
+app.include_router(auth.router)
 app.include_router(deals.router)
 app.include_router(contacts.router)
 app.include_router(companies.router)

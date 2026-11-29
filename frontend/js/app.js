@@ -48,6 +48,7 @@ const App = {
       this.products = products || [];
 
       this.renderUser();
+      this.initGoogleAuth();
       this.renderNotifications();
       this.renderBoard();
       this.renderHome();
@@ -58,7 +59,44 @@ const App = {
       this.renderReports();
     } catch (e) {
       console.error('Failed to load CRM data from backend:', e);
-      this.showToast('⚠️ Could not connect to backend server. Make sure run.py is active.', null, true);
+      this.showToast('Could not connect to backend server. Make sure run.py is active.', null, true);
+    }
+  },
+
+  async initGoogleAuth() {
+    try {
+      const cfg = await API.getAuthConfig();
+      if (cfg && cfg.client_id && window.google) {
+        google.accounts.id.initialize({
+          client_id: cfg.client_id,
+          callback: (res) => this.handleGoogleCredentialResponse(res)
+        });
+      }
+    } catch (e) {
+      console.warn('Google Auth init check:', e);
+    }
+  },
+
+  async handleGoogleCredentialResponse(response) {
+    if (!response || !response.credential) return;
+    try {
+      const res = await API.loginGoogle(response.credential);
+      if (res && res.user) {
+        this.currentUser = res.user;
+        this.renderUser();
+        await this.refreshData();
+        this.showToast(`Logged in via Google as ${res.user.name} (${res.user.role})`);
+      }
+    } catch (e) {
+      this.showToast(`Google Login failed: ${e.message}`, null, true);
+    }
+  },
+
+  triggerGoogleLogin() {
+    if (window.google && window.google.accounts) {
+      google.accounts.id.prompt();
+    } else {
+      this.showToast('Google Sign-In is initializing...', null, true);
     }
   },
 
@@ -106,17 +144,22 @@ const App = {
     document.getElementById('current-user-avatar').src = this.currentUser.avatar;
     document.getElementById('current-user-name').textContent = this.currentUser.name;
     document.getElementById('current-user-fullname').textContent = this.currentUser.name;
-    document.getElementById('current-user-role').textContent = `${this.currentUser.role} • ${this.currentUser.email}`;
+    const emailEl = document.getElementById('current-user-email');
+    if (emailEl) emailEl.textContent = this.currentUser.email;
+    document.getElementById('current-user-role').textContent = `${this.currentUser.role}`;
 
     const list = document.getElementById('user-switch-list');
     if (list) {
       list.innerHTML = this.users.map(u => `
-        <button onclick="App.switchUser('${u.id}')" class="w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-teal-50 ${u.id === this.currentUser.id ? 'font-bold text-teal-700' : 'text-slate-600'}">
-          <div class="flex items-center space-x-2">
-            <img src="${u.avatar}" class="w-5 h-5 rounded-full object-cover" />
-            <span>${u.name}</span>
+        <button onclick="App.switchUser('${u.id}')" class="w-full text-left p-2 rounded-xl flex items-center justify-between hover:bg-teal-50/80 transition ${u.id === this.currentUser.id ? 'bg-teal-50 border border-teal-200 font-bold text-teal-800' : 'text-slate-700'}">
+          <div class="flex items-center space-x-2.5">
+            <img src="${u.avatar}" class="w-6 h-6 rounded-full object-cover border border-slate-200" />
+            <div>
+              <div class="text-xs font-semibold leading-tight">${u.name}</div>
+              <div class="text-[10px] text-slate-400 leading-tight">${u.email}</div>
+            </div>
           </div>
-          <span class="text-[10px] text-slate-400">${u.role}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${u.role === 'Admin' ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'}">${u.role}</span>
         </button>
       `).join('');
     }
@@ -252,10 +295,27 @@ const App = {
     this.renderBoard();
   },
 
+  // Scoping: My Deals vs All Deals (Bigin Standard)
+  activeScope: 'all',
+  setScopeFilter(scope) {
+    this.activeScope = scope;
+    const myBtn = document.getElementById('scope-pill-my');
+    const allBtn = document.getElementById('scope-pill-all');
+    if (scope === 'my') {
+      if (myBtn) myBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
+      if (allBtn) allBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
+    } else {
+      if (myBtn) myBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
+      if (allBtn) allBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
+    }
+    this.renderBoard();
+  },
+
   getFilteredDeals() {
     const today = '2026-11-27';
     return this.deals.filter(d => {
       if (this.filterOverdue && d.closing_date >= today) return false;
+      if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
       return true;
     });
   },
