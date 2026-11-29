@@ -64,7 +64,19 @@ const App = {
     this.updateScopePills();
   },
 
+  async submitEmailLogin() {
+    const input = document.getElementById('login-email-input');
+    const email = input ? input.value.trim() : '';
+    if (!email) {
+      this.showToast('Please enter your work email', null, true);
+      return;
+    }
+    await this.loginAs(email);
+  },
+
   async loginAs(email) {
+    const btn = document.getElementById('btn-login-submit');
+    if (btn) btn.disabled = true;
     try {
       const res = await API.loginDirect(email);
       if (res && res.user) {
@@ -76,11 +88,13 @@ const App = {
         this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
         this.showApp();
         await this.refreshData();
-        this.showToast(`Signed in as ${res.user.name} (${res.user.role})`);
+        this.showToast(`Signed in as ${res.user.name}`);
       }
     } catch (e) {
       console.error('Direct login error:', e);
-      this.showToast(`Authentication failed: ${e.message}`, null, true);
+      this.showToast(`User not found: Please enter an authorized work email or use Google Sign-In`, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   },
 
@@ -131,6 +145,9 @@ const App = {
   },
 
   async initGoogleAuth() {
+    const fallbackBtn = document.getElementById('google-fallback-btn');
+    const btnContainer = document.getElementById('google-btn-container');
+
     try {
       const cfg = await API.getAuthConfig();
       if (cfg && cfg.client_id && window.google && window.google.accounts) {
@@ -138,7 +155,6 @@ const App = {
           client_id: cfg.client_id,
           callback: (res) => this.handleGoogleCredentialResponse(res)
         });
-        const btnContainer = document.getElementById('google-btn-container');
         if (btnContainer) {
           btnContainer.innerHTML = '';
           google.accounts.id.renderButton(btnContainer, {
@@ -148,10 +164,14 @@ const App = {
             text: 'continue_with',
             shape: 'pill'
           });
+          fallbackBtn?.classList.add('hidden');
         }
+      } else {
+        fallbackBtn?.classList.remove('hidden');
       }
     } catch (e) {
       console.warn('Google Auth init check:', e);
+      fallbackBtn?.classList.remove('hidden');
     }
   },
 
