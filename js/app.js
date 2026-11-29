@@ -1,7 +1,8 @@
-// Main Application Logic for Sama CRM
+// Main Application Logic for Sama CRM (Zoho Bigin Architecture)
 const App = {
   users: [],
   currentUser: null,
+  activeScope: 'all', // 'my' or 'all'
   pipelines: [],
   stages: [],
   deals: [],
@@ -21,11 +22,79 @@ const App = {
   pendingLostDealId: null,
 
   async init() {
-    await this.refreshData();
+    // 1. Check local session storage for authenticated user
+    const stored = localStorage.getItem('sama_crm_session');
+    if (stored) {
+      try {
+        const session = JSON.parse(stored);
+        if (session && session.user && session.user.id) {
+          this.currentUser = session.user;
+          // Members default to 'my' deals, Admins default to 'all'
+          this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
+        }
+      } catch (e) {
+        localStorage.removeItem('sama_crm_session');
+        this.currentUser = null;
+      }
+    }
+
     this.setupKeyboard();
+
+    // 2. Enforce Authentication Gate
+    if (this.currentUser) {
+      this.showApp();
+      await this.refreshData();
+    } else {
+      this.showLoginGate();
+    }
+  },
+
+  showLoginGate() {
+    document.getElementById('auth-gate-screen')?.classList.remove('hidden');
+    document.getElementById('app-container')?.classList.add('hidden');
+    document.getElementById('mobile-bottom-nav')?.classList.add('hidden');
+    this.initGoogleAuth();
+  },
+
+  showApp() {
+    document.getElementById('auth-gate-screen')?.classList.add('hidden');
+    document.getElementById('app-container')?.classList.remove('hidden');
+    document.getElementById('mobile-bottom-nav')?.classList.remove('hidden');
+    this.renderUser();
+    this.updateScopePills();
+  },
+
+  async loginAs(email) {
+    try {
+      const res = await API.loginDirect(email);
+      if (res && res.user) {
+        this.currentUser = res.user;
+        localStorage.setItem('sama_crm_session', JSON.stringify({
+          user: res.user,
+          token: res.token
+        }));
+        this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
+        this.showApp();
+        await this.refreshData();
+        this.showToast(`Signed in as ${res.user.name} (${res.user.role})`);
+      }
+    } catch (e) {
+      console.error('Direct login error:', e);
+      this.showToast(`Authentication failed: ${e.message}`, null, true);
+    }
+  },
+
+  logout() {
+    localStorage.removeItem('sama_crm_session');
+    this.currentUser = null;
+    this.activeScope = 'all';
+    this.toggleUserMenu(false);
+    this.showLoginGate();
+    this.showToast('You have been logged out.');
   },
 
   async refreshData() {
+    if (!this.currentUser) return;
     try {
       const [users, pipelinesData, deals, contacts, companies, tasks, products] = await Promise.all([
         API.getUsers(),
@@ -38,7 +107,6 @@ const App = {
       ]);
 
       this.users = users;
-      this.currentUser = this.currentUser || users[0];
       this.pipelines = pipelinesData.pipelines;
       this.stages = pipelinesData.all_stages;
       this.deals = deals;
@@ -48,7 +116,6 @@ const App = {
       this.products = products || [];
 
       this.renderUser();
-      this.initGoogleAuth();
       this.renderNotifications();
       this.renderBoard();
       this.renderHome();
@@ -66,11 +133,22 @@ const App = {
   async initGoogleAuth() {
     try {
       const cfg = await API.getAuthConfig();
-      if (cfg && cfg.client_id && window.google) {
+      if (cfg && cfg.client_id && window.google && window.google.accounts) {
         google.accounts.id.initialize({
           client_id: cfg.client_id,
           callback: (res) => this.handleGoogleCredentialResponse(res)
         });
+        const btnContainer = document.getElementById('google-btn-container');
+        if (btnContainer) {
+          btnContainer.innerHTML = '';
+          google.accounts.id.renderButton(btnContainer, {
+            theme: 'outline',
+            size: 'large',
+            width: 320,
+            text: 'continue_with',
+            shape: 'pill'
+          });
+        }
       }
     } catch (e) {
       console.warn('Google Auth init check:', e);
@@ -83,12 +161,18 @@ const App = {
       const res = await API.loginGoogle(response.credential);
       if (res && res.user) {
         this.currentUser = res.user;
-        this.renderUser();
+        localStorage.setItem('sama_crm_session', JSON.stringify({
+          user: res.user,
+          token: res.token
+        }));
+        this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
+        this.showApp();
         await this.refreshData();
         this.showToast(`Logged in via Google as ${res.user.name} (${res.user.role})`);
       }
     } catch (e) {
-      this.showToast(`Google Login failed: ${e.message}`, null, true);
+      console.error('Google login error:', e);
+      this.showToast(`Google login failed: ${e.message}`, null, true);
     }
   },
 
@@ -96,7 +180,7 @@ const App = {
     if (window.google && window.google.accounts) {
       google.accounts.id.prompt();
     } else {
-      this.showToast('Google Sign-In is initializing...', null, true);
+      this.showToast('Google Sign-In is initializing. Please try again in a moment.', null, true);
     }
   },
 
@@ -127,7 +211,7 @@ const App = {
   },
 
   getUser(id) {
-    return this.users.find(u => u.id === id) || { name: 'Sama Rep', avatar: '' };
+    return this.users.find(u => u.id === id) || { name: 'Sama Rep', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces' };
   },
   getCompany(id) {
     return this.companies.find(c => c.id === id) || { name: 'Direct Lead', website: '' };
@@ -136,48 +220,59 @@ const App = {
     return this.contacts.find(c => c.id === id) || { first_name: 'Lead', last_name: '', email: '', phone: '' };
   },
   getStage(id) {
-    return this.stages.find(s => s.id === id) || { name: 'Stage', color: '#94a3b8', probability: 0, type: 'open' };
+    return this.stages.find(s => s.id === id) || { name: 'Stage', color: '#94a3b8', probability: 0, stage_type: 'open' };
   },
 
   renderUser() {
     if (!this.currentUser) return;
-    document.getElementById('current-user-avatar').src = this.currentUser.avatar;
-    document.getElementById('current-user-name').textContent = this.currentUser.name;
-    document.getElementById('current-user-fullname').textContent = this.currentUser.name;
+    const isMember = this.currentUser.role === 'Member';
+
+    // Topbar User Avatar & Name
+    const topAvatar = document.getElementById('current-user-avatar');
+    if (topAvatar) topAvatar.src = this.currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+    const topName = document.getElementById('current-user-name');
+    if (topName) topName.textContent = this.currentUser.name;
+
+    // Dropdown User Header
+    const menuAvatar = document.getElementById('menu-user-avatar');
+    if (menuAvatar) menuAvatar.src = this.currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+    const fullNameEl = document.getElementById('current-user-fullname');
+    if (fullNameEl) fullNameEl.textContent = this.currentUser.name;
     const emailEl = document.getElementById('current-user-email');
     if (emailEl) emailEl.textContent = this.currentUser.email;
-    document.getElementById('current-user-role').textContent = `${this.currentUser.role}`;
 
-    const list = document.getElementById('user-switch-list');
-    if (list) {
-      list.innerHTML = this.users.map(u => `
-        <button onclick="App.switchUser('${u.id}')" class="w-full text-left p-2 rounded-xl flex items-center justify-between hover:bg-teal-50/80 transition ${u.id === this.currentUser.id ? 'bg-teal-50 border border-teal-200 font-bold text-teal-800' : 'text-slate-700'}">
-          <div class="flex items-center space-x-2.5">
-            <img src="${u.avatar}" class="w-6 h-6 rounded-full object-cover border border-slate-200" />
-            <div>
-              <div class="text-xs font-semibold leading-tight">${u.name}</div>
-              <div class="text-[10px] text-slate-400 leading-tight">${u.email}</div>
-            </div>
-          </div>
-          <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${u.role === 'Admin' ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'}">${u.role}</span>
-        </button>
-      `).join('');
+    const roleBadge = document.getElementById('current-user-role-badge');
+    if (roleBadge) {
+      if (isMember) {
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-purple-50 text-purple-800 border border-purple-200';
+        roleBadge.textContent = 'Member (Outreach Rep)';
+      } else {
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-teal-50 text-teal-800 border border-teal-200';
+        roleBadge.textContent = 'Admin (Full Access)';
+      }
     }
 
+    const scopeStatus = document.getElementById('menu-scope-status');
+    if (scopeStatus) {
+      scopeStatus.textContent = this.activeScope === 'my' ? 'My Deals' : 'All Deals';
+      scopeStatus.className = this.activeScope === 'my' ? 'text-purple-700 font-bold' : 'text-teal-700 font-bold';
+    }
+
+    const roleHint = document.getElementById('menu-role-hint');
+    if (roleHint) {
+      roleHint.textContent = isMember 
+        ? 'Scoped to your assigned outreach partnerships & activities.' 
+        : 'Global management across all outreach pipeline tracks.';
+    }
+
+    // Owner filter dropdown in Pipeline header
     const ownerSelect = document.getElementById('filter-owner');
     if (ownerSelect) {
-      ownerSelect.innerHTML = `<option value="all">All Owners</option>` + this.users.map(u => `<option value="${u.id}">${u.name}</option>`).join('');
-    }
-  },
-
-  switchUser(userId) {
-    const u = this.users.find(x => x.id === userId);
-    if (u) {
-      this.currentUser = u;
-      this.renderUser();
-      this.toggleUserMenu(false);
-      this.refreshData();
-      this.showToast(`Switched active user to ${u.name}`);
+      if (isMember) {
+        ownerSelect.innerHTML = `<option value="${this.currentUser.id}">My Deals (${this.currentUser.name})</option><option value="all">All Team Deals</option>`;
+      } else {
+        ownerSelect.innerHTML = `<option value="all">All Owners</option>` + this.users.map(u => `<option value="${u.id}">${u.name} (${u.role})</option>`).join('');
+      }
     }
   },
 
@@ -295,24 +390,31 @@ const App = {
     this.renderBoard();
   },
 
-  // Scoping: My Deals vs All Deals (Bigin Standard)
-  activeScope: 'all',
+  // Scoping: My Deals vs All Deals (Zoho Bigin Scoping Standard)
   setScopeFilter(scope) {
     this.activeScope = scope;
+    this.updateScopePills();
+    this.renderUser();
+    this.renderBoard();
+    this.renderHome();
+    const label = scope === 'my' ? 'My Deals (Scoped)' : 'All Deals (Team)';
+    this.showToast(`Viewing: ${label}`);
+  },
+
+  updateScopePills() {
     const myBtn = document.getElementById('scope-pill-my');
     const allBtn = document.getElementById('scope-pill-all');
-    if (scope === 'my') {
+    if (this.activeScope === 'my') {
       if (myBtn) myBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
       if (allBtn) allBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
     } else {
       if (myBtn) myBtn.className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-800 font-medium transition';
       if (allBtn) allBtn.className = 'px-2.5 py-1 rounded bg-white shadow-xs text-teal-800 font-bold transition';
     }
-    this.renderBoard();
   },
 
   getFilteredDeals() {
-    const today = '2026-11-27';
+    const today = new Date().toISOString().slice(0, 10);
     return this.deals.filter(d => {
       if (this.filterOverdue && d.closing_date >= today) return false;
       if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
@@ -679,19 +781,35 @@ const App = {
     }
   },
 
-  // Home Dashboard (Outreach Focused)
+  // Home Dashboard (Outreach Focused Zoho Bigin Standard)
   renderHome() {
     if (!this.currentUser) return;
-    document.getElementById('home-greeting').textContent = `Good afternoon, ${this.currentUser.name}`;
+    const isMember = this.currentUser.role === 'Member';
+    const today = new Date().toISOString().slice(0, 10);
 
-    const openDeals = this.deals.filter(d => this.getStage(d.stage_id).stage_type === 'open');
-    const meetingsDeals = this.deals.filter(d => {
+    const greetingEl = document.getElementById('home-greeting');
+    if (greetingEl) {
+      greetingEl.textContent = `Welcome back, ${this.currentUser.name}`;
+    }
+
+    // Scoped deals for home metrics
+    const dealsToCount = (this.activeScope === 'my' || isMember)
+      ? this.deals.filter(d => d.owner_id === this.currentUser.id)
+      : this.deals;
+
+    const openDeals = dealsToCount.filter(d => this.getStage(d.stage_id).stage_type === 'open');
+    const meetingsDeals = dealsToCount.filter(d => {
       const st = this.getStage(d.stage_id);
-      return (st.name || '').toLowerCase().includes('meeting') || (st.name || '').toLowerCase().includes('proposal') || (st.name || '').toLowerCase().includes('negotiation');
+      return (st.name || '').toLowerCase().includes('meeting') || (st.name || '').toLowerCase().includes('proposal') || (st.name || '').toLowerCase().includes('synergy') || (st.name || '').toLowerCase().includes('alignment');
     });
 
-    const todayTasks = this.tasks.filter(t => t.due_at === '2026-11-27' && t.status !== 'Completed');
-    const overdueTasks = this.tasks.filter(t => t.due_at < '2026-11-27' && t.status !== 'Completed');
+    // Scoped tasks
+    const relevantTasks = (this.activeScope === 'my' || isMember)
+      ? this.tasks.filter(t => t.owner_id === this.currentUser.id || !t.owner_id)
+      : this.tasks;
+
+    const todayTasks = relevantTasks.filter(t => t.due_at === today && t.status !== 'Completed');
+    const overdueTasks = relevantTasks.filter(t => t.due_at < today && t.status !== 'Completed');
 
     const prospectsEl = document.getElementById('home-stat-prospects');
     if (prospectsEl) prospectsEl.textContent = openDeals.length;
@@ -1198,12 +1316,18 @@ const App = {
         this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
     }
 
-    // Populate Owner dropdown
+    // Populate Owner dropdown based on role
     const ownerSelect = document.getElementById('add-deal-owner');
     if (ownerSelect) {
-      ownerSelect.innerHTML = this.users.map(u => 
-        `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u1') ? 'selected' : ''}>${u.name}</option>`
-      ).join('');
+      if (this.currentUser && this.currentUser.role === 'Member') {
+        ownerSelect.innerHTML = `<option value="${this.currentUser.id}" selected>${this.currentUser.name} (Assigned to you)</option>`;
+        ownerSelect.disabled = true;
+      } else {
+        ownerSelect.disabled = false;
+        ownerSelect.innerHTML = this.users.map(u => 
+          `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u_admin') ? 'selected' : ''}>${u.name} (${u.role})</option>`
+        ).join('');
+      }
     }
 
     // Pipeline & Stage
@@ -1263,7 +1387,9 @@ const App = {
     const stageId = document.getElementById('add-deal-stage')?.value;
     const programArea = document.getElementById('add-deal-program-area')?.value || 'General Outreach';
     const closingDate = document.getElementById('add-deal-closing')?.value || '2026-12-15';
-    const ownerId = document.getElementById('add-deal-owner')?.value || (this.currentUser?.id || 'u1');
+    const ownerId = (this.currentUser && this.currentUser.role === 'Member') 
+      ? this.currentUser.id 
+      : (document.getElementById('add-deal-owner')?.value || this.currentUser?.id || 'u_admin');
     const source = document.getElementById('add-deal-source')?.value || 'Outreach';
 
     const stageObj = this.getStage(stageId);
@@ -1305,12 +1431,18 @@ const App = {
     document.getElementById('add-contact-phone').value = '';
     document.getElementById('add-contact-linkedin').value = '';
 
-    // Populate Owner dropdown
+    // Populate Owner dropdown based on role
     const ownerSelect = document.getElementById('add-contact-owner');
     if (ownerSelect) {
-      ownerSelect.innerHTML = this.users.map(u => 
-        `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u1') ? 'selected' : ''}>${u.name}</option>`
-      ).join('');
+      if (this.currentUser && this.currentUser.role === 'Member') {
+        ownerSelect.innerHTML = `<option value="${this.currentUser.id}" selected>${this.currentUser.name} (Assigned to you)</option>`;
+        ownerSelect.disabled = true;
+      } else {
+        ownerSelect.disabled = false;
+        ownerSelect.innerHTML = this.users.map(u => 
+          `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u_admin') ? 'selected' : ''}>${u.name} (${u.role})</option>`
+        ).join('');
+      }
     }
 
     modal.classList.remove('hidden');
