@@ -176,7 +176,7 @@
               </svg>
               <span>Pipelines</span>
             </div>
-            <span id="badge-deals" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#a7f3d0] text-[#065f46]">21</span>
+            <span id="badge-deals" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#a7f3d0] text-[#065f46]">0</span>
           </button>
 
           <!-- Contacts -->
@@ -188,12 +188,12 @@
               </svg>
               <span>Contacts</span>
             </div>
-            <span id="badge-contacts" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">25</span>
+            <span id="badge-contacts" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">0</span>
           </button>
 
-          <!-- Companies / Partners -->
+          <!-- Partner Organizations -->
           <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="companies">
-            <div class="flex items-center space-x-2.5">
+            <div class="flex items-center space-x-2.5 min-w-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
                 <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
@@ -203,9 +203,9 @@
                 <path d="M10 14h4"/>
                 <path d="M10 18h4"/>
               </svg>
-              <span>Companies / Partners</span>
+              <span class="whitespace-nowrap truncate">Partner Organizations</span>
             </div>
-            <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">12</span>
+            <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 ml-1.5 shrink-0">0</span>
           </button>
 
           <!-- Programs & Offerings -->
@@ -423,7 +423,7 @@
         <section id="view-companies" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
           <div class="pb-4 border-b border-slate-200 mb-6 flex items-center justify-between">
             <div>
-              <h2 class="font-bold text-base text-slate-900">Partner Organizations & Companies</h2>
+              <h2 class="font-bold text-base text-slate-900">Partner Organizations</h2>
               <p class="text-xs text-slate-500 mt-0.5">Corporate CSR sponsors, implementation NGOs, and philanthropic foundations</p>
             </div>
             <button type="button" onclick="App.openAddCompanyModal()" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs transition flex items-center space-x-1.5">

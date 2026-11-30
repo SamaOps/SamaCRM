@@ -61,13 +61,8 @@ def populate_seed_data(conn):
     ]
     conn.executemany("INSERT OR IGNORE INTO stages (id, pipeline_id, name, color, probability, stage_order, stage_type) VALUES (?, ?, ?, ?, ?, ?, ?)", stages)
 
-    # 4. Products / Impact Offerings
-    products = [
-        ('prd1', 'Digital Literacy & Laptop Drive', 0, '[Corporate CSR Track] Mobilizing donated hardware and digital learning labs for students'),
-        ('prd2', 'Community Healthcare Delivery Pod', 0, '[Grassroots Implementation Track] On-ground health equity mobilizations with NGO alliances'),
-        ('prd3', 'Grassroots Fellowship Cohort Cadence', 0, '[Fellowship Cohort Track] Annual youth changemaker cohorts & foundation grant awards'),
-    ]
-    conn.executemany("INSERT OR IGNORE INTO products (id, name, price, description) VALUES (?, ?, ?, ?)", products)
+    # 4. Products / Impact Offerings (Start Fresh - 0 Dummy Records)
+    # Products / programs are created by the team as needed
 
     # 5. Templates (Outreach communication templates for team)
     templates = [

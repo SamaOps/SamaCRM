@@ -221,7 +221,18 @@ const App = {
   navigate(module) {
     this.currentModule = module;
     const breadcrumb = document.getElementById('module-breadcrumb');
-    if (breadcrumb) breadcrumb.textContent = module === 'home' ? 'Home Dashboard' : module;
+    if (breadcrumb) {
+      const labels = {
+        home: 'Home Dashboard',
+        pipelines: 'Pipelines',
+        contacts: 'Contacts',
+        companies: 'Partner Organizations',
+        products: 'Programs & Offerings',
+        activities: 'Activities',
+        reports: 'Reports'
+      };
+      breadcrumb.textContent = labels[module] || module;
+    }
 
     document.querySelectorAll('.module-view').forEach(el => el.classList.add('hidden'));
     const target = document.getElementById('view-' + module);
@@ -1115,7 +1126,7 @@ const App = {
                 ${sectorBadge}
               </span>
             </div>
-            ${co.location ? `<div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1">📍 ${co.location}</div>` : ''}
+            ${co.location ? `<div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> ${co.location}</div>` : ''}
           </div>
 
           <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">

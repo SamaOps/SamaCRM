@@ -203,9 +203,4 @@ INSERT INTO stages (id, pipeline_id, name, color, probability, stage_order, stag
     ('grant_s7', 'grants', 'Application Declined / Not Selected', '#ef4444', 0, 7, 'lost')
 ON CONFLICT (id) DO NOTHING;
 
--- Offerings
-INSERT INTO products (id, name, price, description) VALUES
-    ('prd1', 'Digital Literacy & Laptop Drive', 0, '[Corporate CSR Track] Mobilizing donated hardware and digital learning labs for students'),
-    ('prd2', 'Community Healthcare Delivery Pod', 0, '[Grassroots Implementation Track] On-ground health equity mobilizations with NGO alliances'),
-    ('prd3', 'Grassroots Fellowship Cohort Cadence', 0, '[Fellowship Cohort Track] Annual youth changemaker cohorts & foundation grant awards')
-ON CONFLICT (id) DO NOTHING;
+-- Fresh Start: Products / programs are created by the team as needed (0 dummy records)
