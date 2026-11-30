@@ -110,10 +110,11 @@ const App = {
   async refreshData() {
     if (!this.currentUser) return;
     try {
-      const [users, pipelinesData, deals, contacts, companies, tasks, products] = await Promise.all([
+      const [users, pipelinesData, deals, allDeals, contacts, companies, tasks, products] = await Promise.all([
         API.getUsers(),
         API.getPipelines(),
         API.getDeals(this.activePipelineId, this.filterOwner),
+        API.getDeals('master', 'all'),
         API.getContacts(),
         API.getCompanies(),
         API.getTasks(),
@@ -124,6 +125,7 @@ const App = {
       this.pipelines = pipelinesData.pipelines;
       this.stages = pipelinesData.all_stages;
       this.deals = deals;
+      this.allDeals = allDeals;
       this.contacts = contacts;
       this.companies = companies;
       this.tasks = tasks;
@@ -250,6 +252,26 @@ const App = {
     return name.slice(0, 2).toUpperCase();
   },
 
+  getContactInitials(c) {
+    if (!c) return '??';
+    const first = (c.first_name || '').trim();
+    const last = (c.last_name || '').trim();
+    if (first && last) return (first[0] + last[0]).toUpperCase();
+    if (first.length >= 2) return first.slice(0, 2).toUpperCase();
+    if (first.length === 1) return first.toUpperCase();
+    if (last.length >= 2) return last.slice(0, 2).toUpperCase();
+    if (last.length === 1) return last.toUpperCase();
+    return '??';
+  },
+
+  formatContactName(c) {
+    if (!c) return 'Lead';
+    const first = (c.first_name || '').trim();
+    const last = (c.last_name || '').trim();
+    if (first && last) return `${first} ${last}`;
+    return first || last || 'Lead';
+  },
+
   renderUser() {
     if (!this.currentUser) return;
     const isMember = this.currentUser.role === 'Member';
@@ -355,20 +377,56 @@ const App = {
     this.activePipelineId = pipelineId;
     ['corporate', 'ngo', 'grants', 'master'].forEach(p => {
       const el = document.getElementById(`pipe-pill-${p}`);
+      const countEl = document.getElementById(`pipe-count-${p}`);
       if (!el) return;
       if (p === pipelineId) {
         let colorClass = 'text-blue-700 font-bold';
-        if (p === 'ngo') colorClass = 'text-emerald-700 font-bold';
-        if (p === 'grants') colorClass = 'text-purple-700 font-bold';
-        if (p === 'master') colorClass = 'text-teal-800 font-bold';
-        el.className = `pipe-pill h-7 px-3 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5 whitespace-nowrap`;
+        let badgeClass = 'bg-blue-100 text-blue-800';
+        if (p === 'ngo') {
+          colorClass = 'text-emerald-700 font-bold';
+          badgeClass = 'bg-emerald-100 text-emerald-800';
+        }
+        if (p === 'grants') {
+          colorClass = 'text-purple-700 font-bold';
+          badgeClass = 'bg-purple-100 text-purple-800';
+        }
+        if (p === 'master') {
+          colorClass = 'text-teal-800 font-bold';
+          badgeClass = 'bg-teal-100 text-teal-800';
+        }
+        el.className = `pipe-pill h-7 px-2.5 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5 whitespace-nowrap`;
+        if (countEl) countEl.className = `ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${badgeClass}`;
       } else {
-        el.className = 'pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap';
+        el.className = 'pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap';
+        if (countEl) countEl.className = 'ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700';
       }
     });
 
     this.deals = await API.getDeals(pipelineId, this.filterOwner);
     this.renderBoard();
+  },
+
+  updatePipelineCounts() {
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const pool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+    const scoped = (this.activeScope === 'my' || isMember)
+      ? pool.filter(d => d.owner_id === this.currentUser.id)
+      : pool;
+
+    const cCorp = scoped.filter(d => d.pipeline_id === 'corporate').length;
+    const cNgo = scoped.filter(d => d.pipeline_id === 'ngo').length;
+    const cGrants = scoped.filter(d => d.pipeline_id === 'grants').length;
+    const cMaster = scoped.length;
+
+    const elCorp = document.getElementById('pipe-count-corporate');
+    const elNgo = document.getElementById('pipe-count-ngo');
+    const elGrants = document.getElementById('pipe-count-grants');
+    const elMaster = document.getElementById('pipe-count-master');
+
+    if (elCorp) elCorp.textContent = cCorp;
+    if (elNgo) elNgo.textContent = cNgo;
+    if (elGrants) elGrants.textContent = cGrants;
+    if (elMaster) elMaster.textContent = cMaster;
   },
 
   setViewMode(mode) {
@@ -443,6 +501,7 @@ const App = {
   },
 
   renderBoard() {
+    this.updatePipelineCounts();
     const filtered = this.getFilteredDeals();
     const countEl = document.getElementById('pipeline-deals-count');
     if (countEl) countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'Initiative' : 'Initiatives'}`;
@@ -528,7 +587,7 @@ const App = {
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
                     <span class="font-medium text-slate-700">${company.name}</span>
                     <span>•</span>
-                    <span class="truncate">${contact.first_name} ${contact.last_name}</span>
+                    <span class="truncate">${this.formatContactName(contact)}</span>
                   </div>
                   <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
                     <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60 px-2 py-0.5 rounded truncate max-w-[130px]">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
@@ -563,7 +622,7 @@ const App = {
               <div>${d.title}</div>
               <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
             </td>
-            <td class="py-2.5 px-3 text-slate-600">${comp.name} (${ct.first_name})</td>
+            <td class="py-2.5 px-3 text-slate-600">${comp.name} • ${this.formatContactName(ct)}</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
             <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
@@ -687,7 +746,7 @@ const App = {
 
     document.getElementById('slideover-title').textContent = deal.title;
     document.getElementById('slideover-title-sub').textContent = comp.name;
-    document.getElementById('slideover-meta').textContent = `${comp.name} • ${ct.first_name} ${ct.last_name} (${ct.title || 'Lead'})`;
+    document.getElementById('slideover-meta').textContent = `${comp.name} • ${this.formatContactName(ct)} (${ct.title || 'Lead'})`;
     document.getElementById('slideover-amount').textContent = (deal.tags && deal.tags[0]) || 'Outreach Lead';
     document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date}`;
 
@@ -778,7 +837,7 @@ const App = {
           <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
             <div>
               <div class="font-bold text-slate-900 text-xs">Outreach Cadence & Engagement</div>
-              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence with ${ct.first_name} ${ct.last_name} (${comp.name})</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence with ${this.formatContactName(ct)} (${comp.name})</p>
             </div>
             <button onclick="App.openOutreachModal('${deal.id}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition">
               + Log New Touchpoint
@@ -887,11 +946,14 @@ const App = {
   renderContacts() {
     const tbody = document.getElementById('contacts-tbody');
     if (!tbody) return;
-    document.getElementById('badge-contacts').textContent = this.contacts.length;
+    const badge = document.getElementById('badge-contacts');
+    if (badge) badge.textContent = this.contacts.length;
 
     tbody.innerHTML = this.contacts.map(c => {
       const comp = this.getCompany(c.company_id);
       const owner = this.getUser(c.owner_id);
+      const initials = this.getContactInitials(c);
+      const fullName = this.formatContactName(c);
 
       return `
         <tr class="hover:bg-slate-50 transition">
@@ -899,9 +961,9 @@ const App = {
             <input type="checkbox" />
           </td>
           <td class="py-2.5 px-3">
-            <div class="font-semibold text-slate-800 flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px]">${c.first_name[0]}${c.last_name[0]}</span>
-              <span>${c.first_name} ${c.last_name}</span>
+            <div class="font-semibold text-slate-800 flex items-center space-x-2.5">
+              <span class="w-6 h-6 shrink-0 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px] uppercase select-none">${initials}</span>
+              <span class="truncate">${fullName}</span>
             </div>
           </td>
           <td class="py-2.5 px-3">
@@ -913,12 +975,12 @@ const App = {
             <div class="text-[10px] text-slate-400">${c.phone || ''}</div>
           </td>
           <td class="py-2.5 px-3">
-            <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status}</span>
+            <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status || 'New Lead'}</span>
             <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches</div>
           </td>
           <td class="py-2.5 px-3 text-slate-600">${owner.name}</td>
           <td class="py-2.5 px-3 text-right">
-            <button onclick="App.openOutreachModal('${c.id}')" class="px-2 py-1 bg-teal-50 text-teal-700 font-semibold rounded hover:bg-teal-100">Log Outreach</button>
+            <button onclick="App.openOutreachModal('${c.id}')" class="px-2 py-1 bg-teal-50 text-teal-700 font-semibold rounded hover:bg-teal-100 text-xs">Log Outreach</button>
           </td>
         </tr>
       `;
@@ -1283,18 +1345,18 @@ const App = {
     if (!ctSelect) return;
     if (!companyId) {
       ctSelect.innerHTML = `<option value="">-- None / Select Contact --</option>` + 
-        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+        this.contacts.map(c => `<option value="${c.id}">${this.formatContactName(c)} (${this.getCompany(c.company_id).name})</option>`).join('');
       return;
     }
 
     const orgContacts = this.contacts.filter(c => c.company_id === companyId);
     if (orgContacts.length > 0) {
-      ctSelect.innerHTML = orgContacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${c.title || 'Lead'})</option>`).join('') +
+      ctSelect.innerHTML = orgContacts.map(c => `<option value="${c.id}">${this.formatContactName(c)} (${c.title || 'Lead'})</option>`).join('') +
         `<option value="">-- Or Select Another Contact --</option>` +
-        this.contacts.filter(c => c.company_id !== companyId).map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+        this.contacts.filter(c => c.company_id !== companyId).map(c => `<option value="${c.id}">${this.formatContactName(c)} (${this.getCompany(c.company_id).name})</option>`).join('');
     } else {
       ctSelect.innerHTML = `<option value="">-- No existing contacts for this org --</option>` +
-        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+        this.contacts.map(c => `<option value="${c.id}">${this.formatContactName(c)} (${this.getCompany(c.company_id).name})</option>`).join('');
     }
   },
 
@@ -1335,7 +1397,7 @@ const App = {
     const ctSelect = document.getElementById('add-deal-contact');
     if (ctSelect) {
       ctSelect.innerHTML = `<option value="">-- None / Select Contact --</option>` + 
-        this.contacts.map(c => `<option value="${c.id}">${c.first_name} ${c.last_name} (${this.getCompany(c.company_id).name})</option>`).join('');
+        this.contacts.map(c => `<option value="${c.id}">${this.formatContactName(c)} (${this.getCompany(c.company_id).name})</option>`).join('');
     }
 
     // Populate Owner dropdown based on role
@@ -1533,9 +1595,9 @@ const App = {
       }
     });
     this.contacts.forEach(c => {
-      const name = `${c.first_name} ${c.last_name}`;
+      const name = this.formatContactName(c);
       if (name.toLowerCase().includes(q) || (c.email && c.email.toLowerCase().includes(q))) {
-        matches.push({ type: 'Contact', title: name, sub: c.email, action: () => { App.closeCmdK(); App.navigate('contacts'); } });
+        matches.push({ type: 'Contact', title: name, sub: c.email || '', action: () => { App.closeCmdK(); App.navigate('contacts'); } });
       }
     });
 

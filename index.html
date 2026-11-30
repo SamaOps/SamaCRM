@@ -248,30 +248,29 @@
         <!-- PIPELINES VIEW -->
         <section id="view-pipelines" class="module-view flex-1 flex flex-col overflow-hidden">
           <div class="h-[52px] min-h-[52px] bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 select-none gap-4">
-            <!-- Left: Pipeline Selector Pills -->
-            <div class="flex items-center space-x-3 overflow-x-auto no-scrollbar shrink min-w-0 py-1">
+            <!-- Left: Pipeline Selector Pills with Integrated Counts -->
+            <div class="flex items-center overflow-x-auto no-scrollbar shrink min-w-0 py-1">
               <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0 h-8">
-                <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill h-7 px-3 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5 whitespace-nowrap">
+                <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-blue-600"></span>
                   <span>Corporate Outreach</span>
+                  <span id="pipe-count-corporate" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">1</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
+                <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                   <span>NGO Partners</span>
+                  <span id="pipe-count-ngo" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">1</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
+                <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-purple-500"></span>
                   <span>Grants & Fellowship</span>
+                  <span id="pipe-count-grants" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">1</span>
                 </button>
-                <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill h-7 px-3 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
+                <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
                   <span class="w-2 h-2 rounded-full bg-slate-400"></span>
                   <span>Master Overview</span>
+                  <span id="pipe-count-master" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">3</span>
                 </button>
-              </div>
-
-              <div class="hidden lg:flex items-center space-x-2 text-xs shrink-0">
-                <span class="text-slate-300">|</span>
-                <span id="pipeline-deals-count" class="font-semibold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full text-[11px] whitespace-nowrap">0 Initiatives</span>
               </div>
             </div>
 

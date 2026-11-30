@@ -34,7 +34,7 @@ class DealUpdate(BaseModel):
 
 class ContactCreate(BaseModel):
     first_name: str
-    last_name: str
+    last_name: Optional[str] = ""
     email: Optional[str] = None
     phone: Optional[str] = None
     whatsapp: Optional[str] = None
