@@ -47,7 +47,7 @@ def get_auth_config():
 def google_auth(payload: GoogleTokenLogin):
     """
     Authenticate via Google Sign-In ID Token.
-    Maps ganesh@thesama.in to Admin, ganeshpppawar864@gmail.com to Member,
+    Maps ganesh@thesama.in and aritra@thesama.in to Admin, ganeshpppawar864@gmail.com to Member,
     or auto-creates / matches authorized users.
     """
     email = None
@@ -79,10 +79,10 @@ def google_auth(payload: GoogleTokenLogin):
             """, (user_id, name or email, email, role, avatar or "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces"))
             user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         else:
-            # Update avatar or name if provided
-            if avatar or name:
-                conn.execute("UPDATE users SET avatar = COALESCE(?, avatar), name = COALESCE(?, name) WHERE id = ?", (avatar, name, user["id"]))
-                user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+            # Ensure Admin role for privileged domains/accounts
+            target_role = "Admin" if (email in ("ganesh@thesama.in", "aritra@thesama.in") or email.endswith("@thesama.in")) else user["role"]
+            conn.execute("UPDATE users SET avatar = COALESCE(?, avatar), name = COALESCE(?, name), role = ? WHERE id = ?", (avatar, name, target_role, user["id"]))
+            user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
 
         return {
             "status": "success",
@@ -111,6 +111,11 @@ def direct_switch(payload: DirectLogin):
                 VALUES (?, ?, ?, ?, ?)
             """, (user_id, name_part, email, role, "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces"))
             user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        else:
+            # Ensure Admin role for privileged domains/accounts
+            if (email in ("ganesh@thesama.in", "aritra@thesama.in") or email.endswith("@thesama.in")) and user["role"] != "Admin":
+                conn.execute("UPDATE users SET role = 'Admin' WHERE id = ?", (user["id"],))
+                user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
 
         return {
             "status": "success",

@@ -4,6 +4,7 @@ def populate_seed_data(conn):
     # 1. Users - Configured with requested Admin & Member accounts
     users = [
         ('u_admin', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
+        ('u_aritra', 'Aritra', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
         ('u_member', 'Ganesh Pawar (Member)', 'ganeshpppawar864@gmail.com', 'Member', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
     ]
     conn.executemany("INSERT INTO users (id, name, email, role, avatar) VALUES (?, ?, ?, ?, ?)", users)
