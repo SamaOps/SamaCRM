@@ -1,9 +1,10 @@
 from fastapi import APIRouter
 from ..database import get_db
-from ..models import AIChatRequest, AIDraftOutreachRequest, AIAnalyzeDealRequest
+from ..models import AIChatRequest, AIDraftOutreachRequest, AIAnalyzeDealRequest, AIParseContactRequest
 from ..services.rag_service import rag_service
 from ..services.gemini_service import gemini_service
 import json
+import re
 
 router = APIRouter(prefix="/api/ai", tags=["AI Copilot (Gemini 3.8 Flash)"])
 
@@ -97,3 +98,67 @@ Return valid JSON with:
         }
 
     return analysis_json
+
+@router.post("/parse-contact")
+def ai_parse_contact(payload: AIParseContactRequest):
+    """
+    Parses unstructured text (email signature, business card, LinkedIn excerpt, bio)
+    into structured contact & company fields using Gemini 3.8 Flash.
+    """
+    prompt = f"""
+Extract contact and organization details from the following raw text:
+\"\"\"{payload.raw_text}\"\"\"
+
+Return ONLY valid JSON (without markdown fences, comments, or extra text) with these exact keys:
+{{
+  "first_name": "First Name or given name",
+  "last_name": "Last Name / surname (leave empty string if single name)",
+  "title": "Job Title / Role (e.g. Head of CSR, Director of Grants, Executive Director)",
+  "company_name": "Organization / Company Name",
+  "email": "Email address if found, otherwise empty string",
+  "phone": "Phone number if found, otherwise empty string",
+  "linkedin": "LinkedIn profile URL or handle if found, otherwise empty string",
+  "suggested_pipeline": "corporate",
+  "summary": "1-sentence summary of the contact and collaboration opportunity"
+}}
+"""
+    system_instruction = "You are an expert CRM data extraction engine for Sama Outreach. Extract structured entity data accurately from messy human text."
+    try:
+        raw_res = gemini_service.generate_content(prompt, system_instruction)
+        clean_res = raw_res.strip()
+        if "```json" in clean_res:
+            clean_res = clean_res.split("```json")[1].split("```")[0].strip()
+        elif clean_res.startswith("```"):
+            clean_res = clean_res.strip("`")
+            if clean_res.startswith("json"):
+                clean_res = clean_res[4:].strip()
+        data = json.loads(clean_res)
+        return data
+    except Exception:
+        # Resilient fallback parser
+        lines = [line.strip() for line in payload.raw_text.strip().split("\n") if line.strip()]
+        first_line = lines[0] if lines else ""
+        name_parts = first_line.split(" ", 1)
+        first_name = name_parts[0] if len(name_parts) > 0 else "New"
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
+
+        email = ""
+        phone = ""
+        email_match = re.search(r'[\w\.-]+@[\w\.-]+\.\w+', payload.raw_text)
+        if email_match:
+            email = email_match.group(0)
+        phone_match = re.search(r'[\+\(]?[0-9][0-9\s\-\(\)]{8,}[0-9]', payload.raw_text)
+        if phone_match:
+            phone = phone_match.group(0).strip()
+
+        return {
+            "first_name": first_name,
+            "last_name": last_name,
+            "title": lines[1] if len(lines) > 1 else "Outreach Partner",
+            "company_name": lines[2] if len(lines) > 2 else "Partner Organization",
+            "email": email,
+            "phone": phone,
+            "linkedin": "",
+            "suggested_pipeline": "corporate",
+            "summary": "Extracted from raw text input."
+        }

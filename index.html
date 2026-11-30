@@ -203,16 +203,15 @@
             <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">12</span>
           </button>
 
-          <!-- Products -->
+          <!-- Programs & Offerings -->
           <button onclick="App.navigate('products')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="products">
             <div class="flex items-center space-x-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m7.5 4.27 9 5.15"/>
-                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-                <path d="m3.3 7 8.7 5 8.7-5"/>
-                <path d="M12 22V12"/>
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                <path d="M6 6h10"/>
+                <path d="M6 10h10"/>
               </svg>
-              <span>Products</span>
+              <span>Programs & Offerings</span>
             </div>
           </button>
 
@@ -411,14 +410,14 @@
           <div id="companies-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
         </section>
 
-        <!-- PRODUCTS VIEW -->
+        <!-- PROGRAMS & OFFERINGS VIEW -->
         <section id="view-products" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
           <div class="pb-4 border-b border-slate-200 mb-6 flex items-center justify-between">
             <div>
-              <h2 class="font-bold text-base text-slate-900">Products & Service Packages</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Sama outreach service packages and platform tier configurations</p>
+              <h2 class="font-bold text-base text-slate-900">Sama Outreach Programs & Impact Tracks</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Core social impact programs, fellowship cohorts, and CSR implementation tracks</p>
             </div>
-            <span class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg border border-teal-200">5 Active Offerings</span>
+            <span class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg border border-teal-200">Active Impact Programs</span>
           </div>
           <div id="products-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
@@ -834,6 +833,28 @@
         <button onclick="App.closeAddContactModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
       </div>
 
+      <!-- AI Quick Parse Container -->
+      <div class="mb-4 p-3 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/70 rounded-xl">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-1.5 text-teal-900 font-bold text-xs">
+            <svg class="w-3.5 h-3.5 text-teal-600" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
+            <span>✨ AI Smart Auto-Fill</span>
+          </div>
+          <button type="button" onclick="App.toggleAiContactParseBox()" id="btn-toggle-ai-parse" class="text-[11px] font-semibold text-teal-700 hover:text-teal-900 flex items-center space-x-0.5">
+            <span>Paste Text / Signature</span>
+            <span id="ai-parse-caret">▼</span>
+          </button>
+        </div>
+        <div id="ai-contact-parse-box" class="hidden mt-2.5 space-y-2">
+          <textarea id="ai-contact-raw-input" rows="3" placeholder="Paste email signature, business card, or LinkedIn bio (e.g. Aditi Sharma, Head of CSR at TCS, aditi.sharma@tcs.com, +91-98201-11223)..." class="w-full border border-teal-300 rounded-lg p-2 text-xs text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"></textarea>
+          <div class="flex justify-end space-x-2">
+            <button type="button" onclick="App.runAiParseContact()" id="btn-run-ai-parse" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs flex items-center space-x-1.5 shadow-2xs transition">
+              <span>Extract & Auto-Fill Fields</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <form onsubmit="event.preventDefault(); App.submitAddContact();" class="space-y-3.5">
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -895,6 +916,65 @@
         <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
           <button type="button" onclick="App.closeAddContactModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
           <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg shadow-xs transition">Add Contact</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT STAGE (ADMIN) -->
+  <div id="modal-stage" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 id="modal-stage-title" class="font-bold text-sm text-slate-900">Add New Pipeline Stage</h3>
+          <p id="modal-stage-subtitle" class="text-[11px] text-slate-500 mt-0.5">Define a new step or column in the outreach pipeline</p>
+        </div>
+        <button onclick="App.closeStageModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitStageModal();" class="space-y-3.5">
+        <input type="hidden" id="stage-modal-id" value="" />
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Target Pipeline</label>
+          <select id="stage-modal-pipeline" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <option value="corporate">Corporate Outreach</option>
+            <option value="ngo">NGO Implementation Partners</option>
+            <option value="grants">Grants & Fellowship</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Stage Name <span class="text-red-500">*</span></label>
+          <input type="text" id="stage-modal-name" required placeholder="e.g. Due Diligence / MoU Review" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Stage Color</label>
+            <div class="flex items-center space-x-2">
+              <input type="color" id="stage-modal-color" value="#0ea5e9" onchange="document.getElementById('stage-modal-color-preview').textContent = this.value" class="w-8 h-8 rounded border border-slate-300 p-0.5 cursor-pointer" />
+              <span id="stage-modal-color-preview" class="text-[11px] text-slate-500 font-mono">#0ea5e9</span>
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Win Probability (%)</label>
+            <input type="number" id="stage-modal-probability" min="0" max="100" value="50" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Stage Type</label>
+          <select id="stage-modal-type" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <option value="open">Active Pipeline (Open Opportunity)</option>
+            <option value="won">Won (Partnership Secured / MoU Awarded)</option>
+            <option value="lost">Lost / Dropped / Inactive</option>
+          </select>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeStageModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" id="btn-save-stage" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Save Stage</button>
         </div>
       </form>
     </div>

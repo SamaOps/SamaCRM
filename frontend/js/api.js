@@ -63,9 +63,18 @@ const API = {
     return this.req('/products');
   },
 
-  // Pipelines
+  // Pipelines & Stages
   getPipelines() {
     return this.req('/pipelines');
+  },
+  createStage(data) {
+    return this.req('/pipelines/stages', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updateStage(id, data) {
+    return this.req(`/pipelines/stages/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  deleteStage(id) {
+    return this.req(`/pipelines/stages/${id}`, { method: 'DELETE' });
   },
 
   // Activities & Touches
@@ -138,6 +147,12 @@ const API = {
     return this.req('/ai/analyze-deal', {
       method: 'POST',
       body: JSON.stringify({ deal_id: dealId })
+    });
+  },
+  aiParseContact(rawText) {
+    return this.req('/ai/parse-contact', {
+      method: 'POST',
+      body: JSON.stringify({ raw_text: rawText })
     });
   }
 };

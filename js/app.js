@@ -517,6 +517,7 @@ const App = {
 
     let stages = [];
     const isMaster = this.activePipelineId === 'master';
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
 
     if (isMaster) {
       stages = [
@@ -534,7 +535,7 @@ const App = {
     const container = document.getElementById('board-container');
     if (!container) return;
 
-    container.innerHTML = stages.map(stage => {
+    const stagesHtml = stages.map(stage => {
       const colDeals = isMaster
         ? filtered.filter(d => {
             const st = this.getStage(d.stage_id);
@@ -547,11 +548,22 @@ const App = {
           <div class="p-3 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between sticky top-0 z-10 shadow-xs">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${stage.color}"></span>
-              <span class="font-semibold text-xs text-slate-800 truncate max-w-[150px]">${stage.name}</span>
+              <span class="font-semibold text-xs text-slate-800 truncate max-w-[130px]" title="${stage.name}">${stage.name}</span>
               <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
             </div>
-            <div class="flex items-center space-x-1">
-              <button onclick="App.openAddDealModal('${stage.id}')" title="Add lead to ${stage.name}" class="p-1 hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
+            <div class="flex items-center space-x-0.5">
+              <button onclick="App.openAddDealModal('${stage.id}')" title="Add lead to ${stage.name}" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
+              ${(!isMaster && !isMember) ? `
+                <div class="relative inline-block text-left">
+                  <button type="button" onclick="App.toggleStageMenu(event, '${stage.id}')" title="Stage Settings" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition text-xs font-bold leading-none">⋮</button>
+                  <div id="stage-menu-${stage.id}" class="stage-menu-dropdown hidden absolute right-0 mt-1 w-36 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs">
+                    <button type="button" onclick="App.openEditStageModal('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-medium">Edit Stage</button>
+                    ${colDeals.length === 0 ? `
+                      <button type="button" onclick="App.deleteStage('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-red-50 text-red-600 font-medium">Delete Stage</button>
+                    ` : ''}
+                  </div>
+                </div>
+              ` : ''}
             </div>
           </div>
 
@@ -603,7 +615,18 @@ const App = {
           </div>
         </div>
       `;
-    }).join('');
+    });
+
+    const addStageHtml = (!isMaster && !isMember) ? `
+      <div class="min-w-[220px] max-w-[240px] flex flex-col pt-1 shrink-0">
+        <button type="button" onclick="App.openAddStageModal()" class="w-full h-11 border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-xl flex items-center justify-center space-x-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50/50 transition font-semibold text-xs shadow-2xs">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Add Stage / Column</span>
+        </button>
+      </div>
+    ` : '';
+
+    container.innerHTML = stagesHtml.join('') + addStageHtml;
 
     // List Table
     const tbody = document.getElementById('list-deals-tbody');
@@ -1022,36 +1045,42 @@ const App = {
     if (!this.products || this.products.length === 0) {
       grid.innerHTML = `
         <div class="col-span-3 text-center py-12 text-slate-400 text-xs">
-          Loading offerings...
+          Loading impact programs...
         </div>
       `;
       return;
     }
-    grid.innerHTML = this.products.map(p => `
-      <div class="p-5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:shadow-xs transition">
-        <div class="flex items-start justify-between">
-          <div class="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m7.5 4.27 9 5.15"/>
-              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-              <path d="m3.3 7 8.7 5 8.7-5"/>
-              <path d="M12 22V12"/>
-            </svg>
+    const tracks = ['Corporate CSR Track', 'Fellowship Cohort Track', 'Grassroots Implementation Track', 'Strategic Alliance Track'];
+    grid.innerHTML = this.products.map((p, idx) => {
+      const trackBadge = tracks[idx % tracks.length];
+
+      return `
+        <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div class="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700 shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                  <path d="M6 6h10"/>
+                  <path d="M6 10h10"/>
+                </svg>
+              </div>
+              <span class="text-[10px] font-bold text-teal-800 bg-teal-50/80 px-2.5 py-1 rounded-full border border-teal-200/60 truncate">
+                ${trackBadge}
+              </span>
+            </div>
+            <h3 class="font-bold text-sm text-slate-900 mt-3.5 leading-snug">${p.name}</h3>
+            <p class="text-xs text-slate-500 mt-2 leading-relaxed">${p.description || 'Core social impact outreach track designed for institutional alignment.'}</p>
           </div>
-          <span class="text-xs font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200">
-            $${Number(p.price).toLocaleString()}
-          </span>
+          <div class="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-[11px] font-semibold text-slate-400">Track ID: ${p.id.toUpperCase()}</span>
+            <button onclick="App.quickCreate('deal')" class="text-teal-700 hover:text-teal-900 font-semibold flex items-center space-x-1 transition">
+              <span>+ Attach to Initiative</span>
+            </button>
+          </div>
         </div>
-        <h3 class="font-bold text-sm text-slate-900 mt-3">${p.name}</h3>
-        <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${p.description || 'Enterprise package tailored for outbound campaigns.'}</p>
-        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-          <span class="text-slate-400">SKU: ${p.id.toUpperCase()}</span>
-          <button onclick="App.quickCreate('deal')" class="text-teal-600 font-semibold hover:text-teal-800 flex items-center space-x-1">
-            <span>Attach to Deal →</span>
-          </button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   },
 
   // Activities
@@ -1515,6 +1544,13 @@ const App = {
     document.getElementById('add-contact-phone').value = '';
     document.getElementById('add-contact-linkedin').value = '';
 
+    const parseBox = document.getElementById('ai-contact-parse-box');
+    if (parseBox) parseBox.classList.add('hidden');
+    const caret = document.getElementById('ai-parse-caret');
+    if (caret) caret.textContent = '▼';
+    const rawInput = document.getElementById('ai-contact-raw-input');
+    if (rawInput) rawInput.value = '';
+
     // Populate Owner dropdown based on role
     const ownerSelect = document.getElementById('add-contact-owner');
     if (ownerSelect) {
@@ -1574,6 +1610,164 @@ const App = {
     }
   },
 
+  // AI Contact Auto-Fill
+  toggleAiContactParseBox() {
+    const box = document.getElementById('ai-contact-parse-box');
+    const caret = document.getElementById('ai-parse-caret');
+    if (!box) return;
+    const isHidden = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !isHidden);
+    if (caret) caret.textContent = isHidden ? '▲' : '▼';
+    if (isHidden) {
+      setTimeout(() => document.getElementById('ai-contact-raw-input')?.focus(), 50);
+    }
+  },
+
+  async runAiParseContact() {
+    const input = document.getElementById('ai-contact-raw-input');
+    const rawText = input ? input.value.trim() : '';
+    if (!rawText) {
+      this.showToast('Please paste contact text or email signature first', null, true);
+      return;
+    }
+
+    const btn = document.getElementById('btn-run-ai-parse');
+    const originalText = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-spin mr-1">↻</span> Extracting...`;
+    }
+
+    try {
+      const data = await API.aiParseContact(rawText);
+      if (data) {
+        if (data.first_name) document.getElementById('add-contact-first').value = data.first_name;
+        if (data.last_name !== undefined) document.getElementById('add-contact-last').value = data.last_name;
+        if (data.title) document.getElementById('add-contact-title').value = data.title;
+        if (data.company_name) document.getElementById('add-contact-company-name').value = data.company_name;
+        if (data.email) document.getElementById('add-contact-email').value = data.email;
+        if (data.phone) document.getElementById('add-contact-phone').value = data.phone;
+        if (data.linkedin) document.getElementById('add-contact-linkedin').value = data.linkedin;
+        this.showToast(`✨ AI extracted details for ${data.first_name || 'Contact'}!`);
+      }
+    } catch (e) {
+      this.showToast(`AI auto-fill error: ${e.message}`, null, true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+      }
+    }
+  },
+
+  // Stage Management (Admin)
+  toggleStageMenu(event, stageId) {
+    if (event) event.stopPropagation();
+    document.querySelectorAll('.stage-menu-dropdown').forEach(el => {
+      if (el.id !== `stage-menu-${stageId}`) el.classList.add('hidden');
+    });
+    const m = document.getElementById(`stage-menu-${stageId}`);
+    if (m) m.classList.toggle('hidden');
+  },
+
+  openAddStageModal(preselectedPipelineId) {
+    const modal = document.getElementById('modal-stage');
+    if (!modal) return;
+    document.getElementById('modal-stage-title').textContent = 'Add New Pipeline Stage';
+    document.getElementById('modal-stage-subtitle').textContent = 'Define a new step or column in the outreach pipeline';
+    document.getElementById('stage-modal-id').value = '';
+    document.getElementById('stage-modal-name').value = '';
+    document.getElementById('stage-modal-pipeline').value = preselectedPipelineId || (this.activePipelineId === 'master' ? 'corporate' : this.activePipelineId);
+    document.getElementById('stage-modal-pipeline').disabled = false;
+    document.getElementById('stage-modal-color').value = '#0ea5e9';
+    document.getElementById('stage-modal-color-preview').textContent = '#0ea5e9';
+    document.getElementById('stage-modal-probability').value = 50;
+    document.getElementById('stage-modal-type').value = 'open';
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('stage-modal-name')?.focus(), 50);
+  },
+
+  openEditStageModal(stageId) {
+    const stage = this.stages.find(s => s.id === stageId);
+    if (!stage) return;
+    const modal = document.getElementById('modal-stage');
+    if (!modal) return;
+    document.getElementById('modal-stage-title').textContent = 'Edit Pipeline Stage';
+    document.getElementById('modal-stage-subtitle').textContent = `Update settings for ${stage.name}`;
+    document.getElementById('stage-modal-id').value = stage.id;
+    document.getElementById('stage-modal-name').value = stage.name;
+    document.getElementById('stage-modal-pipeline').value = stage.pipeline_id;
+    document.getElementById('stage-modal-pipeline').disabled = true;
+    document.getElementById('stage-modal-color').value = stage.color || '#0ea5e9';
+    document.getElementById('stage-modal-color-preview').textContent = stage.color || '#0ea5e9';
+    document.getElementById('stage-modal-probability').value = stage.probability || 0;
+    document.getElementById('stage-modal-type').value = stage.stage_type || 'open';
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('stage-modal-name')?.focus(), 50);
+  },
+
+  closeStageModal() {
+    document.getElementById('modal-stage')?.classList.add('hidden');
+  },
+
+  async submitStageModal() {
+    const stageId = document.getElementById('stage-modal-id').value;
+    const name = document.getElementById('stage-modal-name').value.trim();
+    if (!name) {
+      this.showToast('Please provide a stage name', null, true);
+      return;
+    }
+    const color = document.getElementById('stage-modal-color').value;
+    const probability = parseInt(document.getElementById('stage-modal-probability').value, 10) || 0;
+    const stageType = document.getElementById('stage-modal-type').value;
+    const pipelineId = document.getElementById('stage-modal-pipeline').value;
+
+    const btn = document.getElementById('btn-save-stage');
+    if (btn) btn.disabled = true;
+
+    try {
+      if (stageId) {
+        await API.updateStage(stageId, {
+          name,
+          color,
+          probability,
+          stage_type: stageType
+        });
+        this.showToast(`Updated stage "${name}"`);
+      } else {
+        await API.createStage({
+          pipeline_id: pipelineId,
+          name,
+          color,
+          probability,
+          stage_type: stageType
+        });
+        this.showToast(`Added stage "${name}"!`);
+      }
+
+      this.closeStageModal();
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Stage operation failed: ${e.message}`, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async deleteStage(stageId) {
+    const stage = this.stages.find(s => s.id === stageId);
+    if (!stage) return;
+    if (!confirm(`Are you sure you want to delete the stage "${stage.name}"?`)) return;
+
+    try {
+      await API.deleteStage(stageId);
+      this.showToast(`Deleted stage "${stage.name}"`);
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Could not delete stage: ${e.message}`, null, true);
+    }
+  },
+
   openCmdK() {
     document.getElementById('modal-cmdk').classList.remove('hidden');
     document.getElementById('cmdk-input').focus();
@@ -1619,6 +1813,10 @@ const App = {
   },
 
   setupKeyboard() {
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.stage-menu-dropdown').forEach(el => el.classList.add('hidden'));
+    });
+
     window.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -1628,12 +1826,14 @@ const App = {
         this.closeRecordDetail();
         this.closeAddDealModal();
         this.closeAddContactModal();
+        this.closeStageModal();
         this.closeWonModal();
         this.closeLostModal();
         this.closeOutreachModal();
         this.toggleUserMenu(false);
         this.toggleNotifications(false);
         this.toggleQuickCreate(false);
+        document.querySelectorAll('.stage-menu-dropdown').forEach(el => el.classList.add('hidden'));
       }
     });
   },

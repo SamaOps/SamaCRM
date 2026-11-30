@@ -81,10 +81,20 @@ class PipelineCreate(BaseModel):
 class StageCreate(BaseModel):
     pipeline_id: str
     name: str
-    color: str
-    probability: int
-    stage_order: int
+    color: Optional[str] = "#0ea5e9"
+    probability: Optional[int] = 50
+    stage_order: Optional[int] = None
     stage_type: str = "open"
+
+class StageUpdate(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
+    probability: Optional[int] = None
+    stage_order: Optional[int] = None
+    stage_type: Optional[str] = None
+
+class AIParseContactRequest(BaseModel):
+    raw_text: str
 
 class AIChatRequest(BaseModel):
     query: str
