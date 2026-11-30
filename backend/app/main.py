@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
+from . import models
 from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth
 
 @asynccontextmanager
