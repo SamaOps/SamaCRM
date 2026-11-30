@@ -2191,6 +2191,79 @@ const App = {
     }
   },
 
+  openTrackerSyncModal(dealId = null) {
+    const modal = document.getElementById('modal-tracker-sync');
+    if (!modal) return;
+    const dealSelect = document.getElementById('tracker-ingest-deal');
+    if (dealSelect) {
+      dealSelect.innerHTML = `<option value="">+ Auto-Create New Initiative</option>` +
+        this.deals.map(d => `<option value="${d.id}" ${dealId === d.id ? 'selected' : ''}>${d.title}</option>`).join('');
+    }
+    const txt = document.getElementById('tracker-ingest-text');
+    if (txt) txt.value = '';
+    modal.classList.remove('hidden');
+    if (txt) txt.focus();
+  },
+
+  closeTrackerSyncModal() {
+    const modal = document.getElementById('modal-tracker-sync');
+    if (modal) modal.classList.add('hidden');
+  },
+
+  async submitTrackerIngest() {
+    const textEl = document.getElementById('tracker-ingest-text');
+    const sourceEl = document.getElementById('tracker-ingest-source');
+    const dealEl = document.getElementById('tracker-ingest-deal');
+    const btn = document.getElementById('btn-submit-tracker-ingest');
+
+    const text = textEl ? textEl.value.trim() : '';
+    if (!text) {
+      this.showToast('Please enter or paste conversation text', null, true);
+      return;
+    }
+
+    const originalBtn = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `Parsing with AI...`;
+    }
+
+    try {
+      const res = await fetch('/api/integrations/ai-conversation-ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          raw_text: text,
+          source: sourceEl ? sourceEl.value : 'Tracker Slot',
+          deal_id: dealEl ? dealEl.value || null : null,
+          owner_email: this.currentUser ? this.currentUser.email : null
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || 'Failed to ingest tracker context');
+      }
+
+      const data = await res.json();
+      this.closeTrackerSyncModal();
+      this.showToast(data.message || 'Successfully fed conversation into CRM!');
+
+      // Reload state
+      await this.init();
+      if (data.deal_id) {
+        this.navigate('pipelines');
+      }
+    } catch (e) {
+      this.showToast(`Tracker feed error: ${e.message}`, null, true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = originalBtn;
+      }
+    }
+  },
+
   openCmdK() {
     document.getElementById('modal-cmdk').classList.remove('hidden');
     document.getElementById('cmdk-input').focus();

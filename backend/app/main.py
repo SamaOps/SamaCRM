@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .database import init_db
 from . import models
-from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth
+from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -40,6 +40,7 @@ app.include_router(activities.router)
 app.include_router(users.router)
 app.include_router(reports.router)
 app.include_router(ai.router)
+app.include_router(integrations.router)
 
 @app.get("/api/health")
 def health():

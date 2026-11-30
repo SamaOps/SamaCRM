@@ -92,9 +92,14 @@
 
       <!-- Right Actions -->
       <div class="flex items-center space-x-2 relative">
+        <button onclick="App.openTrackerSyncModal()" class="h-8 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg flex items-center space-x-1.5 text-xs font-semibold border border-slate-200 transition shadow-2xs">
+          <svg class="w-3.5 h-3.5 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
+          <span class="hidden sm:inline">Feed Tracker Context</span>
+        </button>
+
         <button onclick="App.openAddDealModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          <span>Add Deal</span>
+          <span>New Initiative</span>
         </button>
 
         <!-- Notifications -->
@@ -346,7 +351,7 @@
                 + Add Contact
               </button>
               <button onclick="App.openAddDealModal()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition">
-                + Add Deal
+                + New Initiative
               </button>
             </div>
           </div>
@@ -1210,6 +1215,61 @@
         <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
           <button type="button" onclick="App.closeAddCompanyModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
           <button type="submit" id="btn-save-company" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Add Partner Organization</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SYNC / FEED TRACKER CONTEXT -->
+  <div id="modal-tracker-sync" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-slate-200">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="w-2 h-2 rounded-full bg-teal-500"></span>
+            <h3 class="font-bold text-sm text-slate-900">Feed Ongoing Conversation Context</h3>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Automatically extract & record partner outreach from daily tracker entries, call notes, or emails</p>
+        </div>
+        <button onclick="App.closeTrackerSyncModal()" class="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-sm font-bold transition">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitTrackerIngest();" class="space-y-4 pt-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Ongoing Conversation / Tracker Update *</label>
+          <textarea id="tracker-ingest-text" rows="5" required placeholder="Paste conversation update from tracker, email or call notes...
+e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop drive for education outreach in Q4. Budget approx 15 Lakhs. Follow up on Dec 10 with proposal.'" class="w-full border border-slate-200 rounded-xl p-3 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-slate-50/50 hover:bg-white transition resize-none"></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Source Track</label>
+            <select id="tracker-ingest-source" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium bg-white">
+              <option value="Sama Tracker Slot">Sama Tracker Slot</option>
+              <option value="Direct Call / Sync">Direct Call / Sync</option>
+              <option value="WhatsApp Dialogue">WhatsApp Dialogue</option>
+              <option value="Email Thread">Email Thread</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Attach to Existing Initiative (Optional)</label>
+            <select id="tracker-ingest-deal" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium bg-white">
+              <option value="">+ Auto-Create New Initiative</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="pt-2 flex items-center justify-between border-t border-slate-100">
+          <span class="text-[11px] text-slate-500 flex items-center gap-1">
+            <svg class="w-3.5 h-3.5 text-teal-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/></svg>
+            Powered by Gemini AI Entity Extraction
+          </span>
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="App.closeTrackerSyncModal()" class="px-3.5 py-2 border border-slate-200 text-slate-600 font-semibold rounded-xl text-xs hover:bg-slate-50 transition">Cancel</button>
+            <button type="submit" id="btn-submit-tracker-ingest" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl text-xs shadow-xs transition flex items-center space-x-1.5">
+              <span>Feed to CRM</span>
+            </button>
+          </div>
         </div>
       </form>
     </div>
