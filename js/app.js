@@ -159,21 +159,32 @@ const App = {
         });
         if (btnContainer) {
           btnContainer.innerHTML = '';
+          btnContainer.classList.remove('hidden');
+          btnContainer.classList.add('flex');
+          const cardWidth = btnContainer.parentElement?.clientWidth || 320;
           google.accounts.id.renderButton(btnContainer, {
             theme: 'outline',
             size: 'large',
-            width: 320,
+            width: cardWidth,
             text: 'continue_with',
-            shape: 'pill'
+            shape: 'rectangular',
+            logo_alignment: 'left'
           });
           fallbackBtn?.classList.add('hidden');
+          return;
         }
-      } else {
-        fallbackBtn?.classList.remove('hidden');
       }
     } catch (e) {
       console.warn('Google Auth init check:', e);
-      fallbackBtn?.classList.remove('hidden');
+    }
+
+    // Fallback: Clean full-width centered button
+    if (btnContainer) {
+      btnContainer.classList.add('hidden');
+      btnContainer.classList.remove('flex');
+    }
+    if (fallbackBtn) {
+      fallbackBtn.classList.remove('hidden');
     }
   },
 
