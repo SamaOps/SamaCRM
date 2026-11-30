@@ -243,19 +243,32 @@ const App = {
     return this.stages.find(s => s.id === id) || { name: 'Stage', color: '#94a3b8', probability: 0, stage_type: 'open' };
   },
 
+  getInitials(name) {
+    if (!name) return 'U';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+  },
+
   renderUser() {
     if (!this.currentUser) return;
     const isMember = this.currentUser.role === 'Member';
+    const initials = this.getInitials(this.currentUser.name);
 
     // Topbar User Avatar & Name
     const topAvatar = document.getElementById('current-user-avatar');
-    if (topAvatar) topAvatar.src = this.currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+    if (topAvatar) {
+      topAvatar.src = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="50" fill="%23${isMember ? '7e22ce' : '0f766e'}"/><text x="50" y="58" font-family="system-ui, sans-serif" font-size="38" font-weight="bold" fill="white" text-anchor="middle" dominant-baseline="middle">${initials}</text></svg>`;
+    }
     const topName = document.getElementById('current-user-name');
     if (topName) topName.textContent = this.currentUser.name;
 
     // Dropdown User Header
-    const menuAvatar = document.getElementById('menu-user-avatar');
-    if (menuAvatar) menuAvatar.src = this.currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces';
+    const menuAvatar = document.getElementById('menu-avatar-container');
+    if (menuAvatar) {
+      menuAvatar.textContent = initials;
+      menuAvatar.className = `w-9 h-9 rounded-full ${isMember ? 'bg-purple-700' : 'bg-teal-700'} text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-xs`;
+    }
     const fullNameEl = document.getElementById('current-user-fullname');
     if (fullNameEl) fullNameEl.textContent = this.currentUser.name;
     const emailEl = document.getElementById('current-user-email');
@@ -264,25 +277,12 @@ const App = {
     const roleBadge = document.getElementById('current-user-role-badge');
     if (roleBadge) {
       if (isMember) {
-        roleBadge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-purple-50 text-purple-800 border border-purple-200';
-        roleBadge.textContent = 'Member (Outreach Rep)';
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200/70';
+        roleBadge.textContent = 'Member';
       } else {
-        roleBadge.className = 'px-2 py-0.5 rounded-full text-[9px] font-bold bg-teal-50 text-teal-800 border border-teal-200';
-        roleBadge.textContent = 'Admin (Full Access)';
+        roleBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200/70';
+        roleBadge.textContent = 'Admin';
       }
-    }
-
-    const scopeStatus = document.getElementById('menu-scope-status');
-    if (scopeStatus) {
-      scopeStatus.textContent = this.activeScope === 'my' ? 'My Deals' : 'All Deals';
-      scopeStatus.className = this.activeScope === 'my' ? 'text-purple-700 font-bold' : 'text-teal-700 font-bold';
-    }
-
-    const roleHint = document.getElementById('menu-role-hint');
-    if (roleHint) {
-      roleHint.textContent = isMember 
-        ? 'Scoped to your assigned outreach partnerships & activities.' 
-        : 'Global management across all outreach pipeline tracks.';
     }
 
     // Owner filter dropdown in Pipeline header
