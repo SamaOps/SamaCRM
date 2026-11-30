@@ -603,15 +603,15 @@ const App = {
               let donationBadge = '';
               const dt = d.donation_type || 'CSR Funds';
               if (dt.includes('Laptop') || dt.includes('Hardware')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">💻 Laptops</span>`;
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">Laptops</span>`;
               } else if (dt.includes('Both')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">🌟 Funds + Tech</span>`;
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Funds + Tech</span>`;
               } else if (dt.includes('Volunteering')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">🤝 Volunteering</span>`;
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">Volunteering</span>`;
               } else if (dt.includes('In-Kind')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">📦 In-Kind</span>`;
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">In-Kind</span>`;
               } else {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">💰 CSR Funds</span>`;
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">CSR Funds</span>`;
               }
 
               const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';
