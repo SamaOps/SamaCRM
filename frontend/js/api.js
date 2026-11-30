@@ -58,9 +58,15 @@ const API = {
     return this.req('/companies', { method: 'POST', body: JSON.stringify(data) });
   },
 
-  // Products
+  // Products / Programs
   getProducts() {
     return this.req('/products');
+  },
+  createProduct(data) {
+    return this.req('/products', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteProduct(id) {
+    return this.req(`/products/${id}`, { method: 'DELETE' });
   },
 
   // Pipelines & Stages

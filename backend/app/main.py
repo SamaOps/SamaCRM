@@ -48,8 +48,30 @@ def health():
 def get_products():
     from .database import get_db
     with get_db() as conn:
-        rows = conn.execute("SELECT * FROM products ORDER BY price DESC").fetchall()
+        rows = conn.execute("SELECT * FROM products ORDER BY id ASC").fetchall()
         return [dict(r) for r in rows]
+
+@app.post("/api/products")
+def create_product(payload: models.ProgramCreate):
+    import uuid
+    from .database import get_db
+    with get_db() as conn:
+        pid = f"prd_{uuid.uuid4().hex[:6]}"
+        desc = payload.description.strip() if payload.description else ""
+        if payload.track and payload.track not in desc:
+            desc = f"[{payload.track}] {desc}".strip()
+        conn.execute("""
+            INSERT INTO products (id, name, price, description)
+            VALUES (?, ?, ?, ?)
+        """, (pid, payload.name.strip(), 0, desc))
+        return {"id": pid, "name": payload.name, "status": "created"}
+
+@app.delete("/api/products/{product_id}")
+def delete_product(product_id: str):
+    from .database import get_db
+    with get_db() as conn:
+        conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+        return {"id": product_id, "status": "deleted"}
 
 # Mount Frontend static directory at the very end
 frontend_path = Path(settings.FRONTEND_DIR)

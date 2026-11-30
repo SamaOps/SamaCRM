@@ -64,6 +64,11 @@ class TaskCreate(BaseModel):
     related_type: str = "deal"
     related_id: Optional[str] = ""
 
+class ProgramCreate(BaseModel):
+    name: str
+    track: Optional[str] = "Corporate CSR Track"
+    description: Optional[str] = ""
+
 class TouchpointCreate(BaseModel):
     contact_id: Optional[str] = None
     deal_id: Optional[str] = None

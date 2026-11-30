@@ -1042,17 +1042,30 @@ const App = {
   renderProducts() {
     const grid = document.getElementById('products-grid');
     if (!grid) return;
+    const badgeCount = document.getElementById('badge-programs-count');
+    if (badgeCount) badgeCount.textContent = `${this.products ? this.products.length : 0} Active Impact Programs`;
+
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const addBtn = document.getElementById('btn-add-program');
+    if (addBtn) addBtn.style.display = isMember ? 'none' : 'inline-flex';
+
     if (!this.products || this.products.length === 0) {
       grid.innerHTML = `
         <div class="col-span-3 text-center py-12 text-slate-400 text-xs">
-          Loading impact programs...
+          No impact programs added yet. Click "+ Add Program" to create one.
         </div>
       `;
       return;
     }
-    const tracks = ['Corporate CSR Track', 'Fellowship Cohort Track', 'Grassroots Implementation Track', 'Strategic Alliance Track'];
+
+    const defaultTracks = ['Corporate CSR Track', 'Fellowship Cohort Track', 'Grassroots Implementation Track', 'Strategic Alliance Track'];
     grid.innerHTML = this.products.map((p, idx) => {
-      const trackBadge = tracks[idx % tracks.length];
+      let trackBadge = defaultTracks[idx % defaultTracks.length];
+      let cleanDesc = p.description || 'Core social impact outreach track designed for institutional alignment.';
+      if (cleanDesc.startsWith('[') && cleanDesc.includes(']')) {
+        trackBadge = cleanDesc.split(']')[0].replace('[', '').trim();
+        cleanDesc = cleanDesc.split(']')[1].trim();
+      }
 
       return `
         <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition flex flex-col justify-between">
@@ -1070,13 +1083,20 @@ const App = {
               </span>
             </div>
             <h3 class="font-bold text-sm text-slate-900 mt-3.5 leading-snug">${p.name}</h3>
-            <p class="text-xs text-slate-500 mt-2 leading-relaxed">${p.description || 'Core social impact outreach track designed for institutional alignment.'}</p>
+            <p class="text-xs text-slate-500 mt-2 leading-relaxed">${cleanDesc}</p>
           </div>
           <div class="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span class="text-[11px] font-semibold text-slate-400">Track ID: ${p.id.toUpperCase()}</span>
-            <button onclick="App.quickCreate('deal')" class="text-teal-700 hover:text-teal-900 font-semibold flex items-center space-x-1 transition">
-              <span>+ Attach to Initiative</span>
-            </button>
+            <div class="flex items-center space-x-2">
+              ${!isMember ? `
+                <button onclick="App.deleteProgram('${p.id}')" title="Delete Program" class="text-slate-400 hover:text-red-600 transition p-1">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              ` : ''}
+              <button onclick="App.quickCreate('deal')" class="text-teal-700 hover:text-teal-900 font-semibold flex items-center space-x-1 transition">
+                <span>+ Attach to Initiative</span>
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -1768,6 +1788,59 @@ const App = {
     }
   },
 
+  // Program Management (Admin)
+  openAddProgramModal() {
+    const modal = document.getElementById('modal-program');
+    if (!modal) return;
+    document.getElementById('add-program-name').value = '';
+    document.getElementById('add-program-desc').value = '';
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-program-name')?.focus(), 50);
+  },
+
+  closeProgramModal() {
+    document.getElementById('modal-program')?.classList.add('hidden');
+  },
+
+  async submitProgramModal() {
+    const name = document.getElementById('add-program-name').value.trim();
+    if (!name) {
+      this.showToast('Please enter a program name', null, true);
+      return;
+    }
+    const track = document.getElementById('add-program-track').value;
+    const desc = document.getElementById('add-program-desc').value.trim();
+
+    const btn = document.getElementById('btn-save-program');
+    if (btn) btn.disabled = true;
+
+    try {
+      await API.createProduct({
+        name,
+        track,
+        description: desc
+      });
+      this.closeProgramModal();
+      await this.refreshData();
+      this.showToast(`Added program "${name}"!`);
+    } catch (e) {
+      this.showToast(`Failed to add program: ${e.message}`, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async deleteProgram(id) {
+    if (!confirm('Are you sure you want to delete this program track?')) return;
+    try {
+      await API.deleteProduct(id);
+      this.showToast('Program deleted');
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Error deleting program: ${e.message}`, null, true);
+    }
+  },
+
   openCmdK() {
     document.getElementById('modal-cmdk').classList.remove('hidden');
     document.getElementById('cmdk-input').focus();
@@ -1827,6 +1900,7 @@ const App = {
         this.closeAddDealModal();
         this.closeAddContactModal();
         this.closeStageModal();
+        this.closeProgramModal();
         this.closeWonModal();
         this.closeLostModal();
         this.closeOutreachModal();
