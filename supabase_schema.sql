@@ -1,6 +1,7 @@
 -- ========================================================
--- Sama CRM: Supabase PostgreSQL Schema & Initial Seed
--- Paste this script into your Supabase Dashboard -> SQL Editor and click 'RUN'
+-- Sama CRM: Supabase PostgreSQL Schema & Clean Seed
+-- NGO & Social Impact Outreach Architecture
+-- Paste into Supabase Dashboard -> SQL Editor and click 'RUN'
 -- ========================================================
 
 -- 1. Create Core Tables
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS contacts (
     linkedin TEXT,
     title TEXT,
     company_id TEXT REFERENCES companies(id) ON DELETE SET NULL,
-    source TEXT DEFAULT 'Inbound',
+    source TEXT DEFAULT 'Outreach',
     owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     status TEXT DEFAULT 'New Lead',
     tags JSONB DEFAULT '[]'::jsonb,
@@ -70,11 +71,12 @@ CREATE TABLE IF NOT EXISTS deals (
     pipeline_id TEXT NOT NULL REFERENCES pipelines(id) ON DELETE CASCADE,
     stage_id TEXT NOT NULL REFERENCES stages(id) ON DELETE RESTRICT,
     amount NUMERIC DEFAULT 0,
-    currency TEXT DEFAULT '$',
+    currency TEXT DEFAULT '₹',
     probability INTEGER DEFAULT 10,
     closing_date TEXT NOT NULL,
     owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-    source TEXT DEFAULT 'Inbound',
+    source TEXT DEFAULT 'Outreach',
+    donation_type TEXT DEFAULT 'CSR Funds',
     lost_reason TEXT,
     lost_note TEXT,
     tags JSONB DEFAULT '[]'::jsonb,
@@ -153,78 +155,68 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 
 -- ========================================================
--- 2. Seed Initial Admin Users & Outreach Baseline Data
+-- 2. Seed Real Sama Team & Outreach Pipelines (Fresh Start)
 -- ========================================================
 
--- Users (Admins & Sample Member)
+-- Users
 INSERT INTO users (id, name, email, role, avatar) VALUES
+    ('u_ganesh', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
     ('u_admin', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
-    ('u_aritra', 'Aritra', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
-    ('u_member', 'Ganesh Pawar (Member)', 'ganeshpppawar864@gmail.com', 'Member', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces')
+    ('u_brendon', 'Brendon Fernandes', 'brendon@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
+    ('u_aritra', 'Aritra', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=faces'),
+    ('u_manisha', 'Manisha', 'manisha@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces'),
+    ('u_sahil', 'Sahil', 'sahil@thesama.in', 'Member', 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces'),
+    ('u_pradeep', 'Pradeep', 'pradeep@thesama.in', 'Member', 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&h=100&fit=crop&crop=faces'),
+    ('u_rinki', 'Rinki', 'rinki@thesama.in', 'Member', 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&h=100&fit=crop&crop=faces'),
+    ('u_anumita', 'Anumita', 'anumita@thesama.in', 'Member', 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&h=100&fit=crop&crop=faces'),
+    ('u_jyoti', 'Jyoti', 'jyoti@thesama.in', 'Member', 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=100&h=100&fit=crop&crop=faces'),
+    ('u_shivansh', 'Shivansh', 'shivansh@thesama.in', 'Member', 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100&h=100&fit=crop&crop=faces'),
+    ('u_ragini', 'Ragini', 'ragini@thesama.in', 'Member', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
+    ('u_chelsy', 'Chelsy', 'chelsy@thesama.in', 'Member', 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&h=100&fit=crop&crop=faces'),
+    ('u_smriti', 'Smriti', 'smriti@thesama.in', 'Member', 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=100&h=100&fit=crop&crop=faces'),
+    ('u_soumili', 'Soumili', 'soumili@thesama.in', 'Member', 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=100&h=100&fit=crop&crop=faces'),
+    ('u_shweta', 'Shweta', 'shweta@thesama.in', 'Member', 'https://images.unsplash.com/photo-1548142813-c348350df52b?w=100&h=100&fit=crop&crop=faces'),
+    ('u_vishwanath', 'Vishwanath', 'vishwanath@thesama.in', 'Member', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
+    ('u_bhavesh', 'Bhavesh', 'bhavesh@thesama.in', 'Member', 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=100&h=100&fit=crop&crop=faces'),
+    ('u_bhavik', 'Bhavik', 'bhavik@thesama.in', 'Member', 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop&crop=faces'),
+    ('u_aditya', 'Aditya', 'aditya@thesama.in', 'Member', 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces')
 ON CONFLICT (id) DO NOTHING;
 
 -- Pipelines
 INSERT INTO pipelines (id, name, description, is_default) VALUES
-    ('corporate', 'Corporate Outreach', 'CSR partnerships, corporate sponsorship & employee volunteering', TRUE),
+    ('corporate', 'Corporate Outreach', 'CSR partnerships, corporate sponsorship, laptop/hardware drives & employee volunteering', TRUE),
     ('ngo', 'NGO Implementation Partners', 'Grassroots co-delivery partners, community orgs & MoU alliances', FALSE),
     ('grants', 'Grants / Fundraising / Fellowship Tracker', 'Philanthropic foundations, institutional grant cycles & fellowship awards', FALSE)
 ON CONFLICT (id) DO NOTHING;
 
--- Stages
+-- Lifecycle Stages (NGO Focused with 2-Step Donation Milestones)
 INSERT INTO stages (id, pipeline_id, name, color, probability, stage_order, stage_type) VALUES
     ('corp_s1', 'corporate', 'Identified / Prospecting', '#64748b', 10, 1, 'open'),
-    ('corp_s2', 'corporate', 'Initial Pitch Sent', '#0ea5e9', 25, 2, 'open'),
-    ('corp_s3', 'corporate', 'Follow-up / Cadence', '#8b5cf6', 40, 3, 'open'),
-    ('corp_s4', 'corporate', 'Alignment Meeting', '#f59e0b', 65, 4, 'open'),
-    ('corp_s5', 'corporate', 'CSR Proposal Submitted', '#ec4899', 85, 5, 'open'),
-    ('corp_s6', 'corporate', 'Corporate Partner Secured', '#10b981', 100, 6, 'won'),
-    ('corp_s7', 'corporate', 'Not Aligned / Dropped', '#ef4444', 0, 7, 'lost'),
+    ('corp_s2', 'corporate', 'Initial Outreach / Pitch Sent', '#0ea5e9', 25, 2, 'open'),
+    ('corp_s3', 'corporate', 'Follow-up & Alignment Call', '#8b5cf6', 45, 3, 'open'),
+    ('corp_s4', 'corporate', 'CSR Proposal / MoU Submitted', '#f59e0b', 75, 4, 'open'),
+    ('corp_s5', 'corporate', 'First Donation / Grant Received', '#10b981', 100, 5, 'won'),
+    ('corp_s6', 'corporate', 'Multiple / Recurring Contributions Received', '#059669', 100, 6, 'won'),
+    ('corp_s7', 'corporate', 'Outreach Paused / Not Aligned', '#ef4444', 0, 7, 'lost'),
     ('ngo_s1', 'ngo', 'Referral / Identified', '#64748b', 10, 1, 'open'),
-    ('ngo_s2', 'ngo', 'Initial Outreach', '#0ea5e9', 25, 2, 'open'),
-    ('ngo_s3', 'ngo', 'Synergy & Capability Call', '#8b5cf6', 50, 3, 'open'),
-    ('ngo_s4', 'ngo', 'Due Diligence / Field Review', '#f59e0b', 75, 4, 'open'),
-    ('ngo_s5', 'ngo', 'MoU & Agreement Drafted', '#ec4899', 90, 5, 'open'),
-    ('ngo_s6', 'ngo', 'Active Implementation Partner', '#10b981', 100, 6, 'won'),
+    ('ngo_s2', 'ngo', 'Initial Connect & Capability Review', '#0ea5e9', 25, 2, 'open'),
+    ('ngo_s3', 'ngo', 'Synergy Call & Field Due Diligence', '#8b5cf6', 50, 3, 'open'),
+    ('ngo_s4', 'ngo', 'MoU & Alliance Drafted', '#f59e0b', 75, 4, 'open'),
+    ('ngo_s5', 'ngo', 'Active Implementation Partner Onboarded', '#10b981', 100, 5, 'won'),
+    ('ngo_s6', 'ngo', 'Multi-Region Program Expansion', '#059669', 100, 6, 'won'),
     ('ngo_s7', 'ngo', 'Partnership Paused', '#ef4444', 0, 7, 'lost'),
-    ('grant_s1', 'grants', 'Opportunity Identified', '#64748b', 10, 1, 'open'),
+    ('grant_s1', 'grants', 'Opportunity Identified / RFP Sourced', '#64748b', 10, 1, 'open'),
     ('grant_s2', 'grants', 'Concept Note / LOI Submitted', '#0ea5e9', 25, 2, 'open'),
-    ('grant_s3', 'grants', 'Shortlisted / Under Review', '#8b5cf6', 50, 3, 'open'),
-    ('grant_s4', 'grants', 'Full Application Submitted', '#f59e0b', 75, 4, 'open'),
-    ('grant_s5', 'grants', 'Interview / Due Diligence', '#ec4899', 90, 5, 'open'),
-    ('grant_s6', 'grants', 'Grant Awarded / Fellowship Won', '#10b981', 100, 6, 'won'),
-    ('grant_s7', 'grants', 'Application Declined', '#ef4444', 0, 7, 'lost')
+    ('grant_s3', 'grants', 'Shortlisted & Under Review', '#8b5cf6', 50, 3, 'open'),
+    ('grant_s4', 'grants', 'Full Application / Due Diligence', '#f59e0b', 75, 4, 'open'),
+    ('grant_s5', 'grants', 'First Grant Disbursed / Awarded', '#10b981', 100, 5, 'won'),
+    ('grant_s6', 'grants', 'Multi-Year Grant / Renewal Partner', '#059669', 100, 6, 'won'),
+    ('grant_s7', 'grants', 'Application Declined / Not Selected', '#ef4444', 0, 7, 'lost')
 ON CONFLICT (id) DO NOTHING;
 
--- Partner Organizations
-INSERT INTO companies (id, name, website, industry, size, location, owner_id, tags) VALUES
-    ('c1', 'TCS Foundation CSR', 'https://tcs.com/csr', 'Corporate CSR', '1000+', 'Mumbai, MH', 'u_admin', '["Corporate-Partner", "CSR-Grant"]'::jsonb),
-    ('c2', 'Gramin Seva Community Alliance', 'https://graminseva.org', 'Grassroots NGO', '50-100', 'Pune, MH', 'u_member', '["Implementation-Partner", "Grassroots"]'::jsonb),
-    ('c3', 'Azim Premji Philanthropic Initiatives', 'https://azimpremjifoundation.org', 'Philanthropic Foundation', '500+', 'Bengaluru, KA', 'u_admin', '["Grant-Donor", "Institutional"]'::jsonb)
-ON CONFLICT (id) DO NOTHING;
-
--- Contacts
-INSERT INTO contacts (id, first_name, last_name, email, phone, whatsapp, linkedin, title, company_id, source, owner_id, status, tags, outreach_touches, last_contacted) VALUES
-    ('ct1', 'Aditi', 'Sharma', 'aditi.sharma@tcs.com', '+91-98201-11223', '+919820111223', 'https://linkedin.com/in/aditi-sharma-csr', 'Head of Corporate Social Responsibility', 'c1', 'LinkedIn Outreach', 'u_admin', 'Meeting Scheduled', '["CSR Champion", "Corporate Partner"]'::jsonb, 2, '2026-11-28'),
-    ('ct2', 'Rohan', 'Deshmukh', 'rohan@graminseva.org', '+91-98230-44556', '+919823044556', 'https://linkedin.com/in/rohan-deshmukh-ngo', 'Executive Director', 'c2', 'Community Referral', 'u_member', 'In Discussion', '["Field Delivery Lead", "Grassroots"]'::jsonb, 1, '2026-11-28'),
-    ('ct3', 'Dr. Sunita', 'Sen', 'sunita.sen@azimpremjifoundation.org', '+91-98450-77889', '+919845077889', 'https://linkedin.com/in/sunita-sen-phd', 'Senior Grants & Fellowship Officer', 'c3', 'RFP / Open Grant Call', 'u_admin', 'Under Review', '["Grant Officer", "Fellowship"]'::jsonb, 1, '2026-11-27')
-ON CONFLICT (id) DO NOTHING;
-
--- Deals (Outreach Initiatives)
-INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date, owner_id, source, lost_reason, lost_note, tags) VALUES
-    ('d1', 'TCS CSR - Digital Literacy & Youth Skilling Sprint', 'ct1', 'c1', 'corporate', 'corp_s4', 0, '', 65, '2026-12-10', 'u_admin', 'LinkedIn Outreach', NULL, NULL, '["Youth Skills & Digital Literacy", "Corporate CSR"]'::jsonb),
-    ('d2', 'Gramin Seva - Community Health On-Ground Implementation MoU', 'ct2', 'c2', 'ngo', 'ngo_s3', 0, '', 50, '2026-12-12', 'u_member', 'Community Referral', NULL, NULL, '["Health Equity & Community Care", "Implementation Partner"]'::jsonb),
-    ('d3', 'APPI 2027 Fellowship & Grassroots Grant Application', 'ct3', 'c3', 'grants', 'grant_s2', 0, '', 25, '2026-12-20', 'u_admin', 'RFP Grant Cycle', NULL, NULL, '["Grant & Foundation Alignment", "Fellowship Tracker"]'::jsonb)
-ON CONFLICT (id) DO NOTHING;
-
--- Products (Outreach Service Programs)
+-- Offerings
 INSERT INTO products (id, name, price, description) VALUES
-    ('prd1', 'Community Health Delivery Pod', 0, 'On-ground healthcare alliance mobilization'),
-    ('prd2', 'Digital Literacy & Skilling Program', 0, 'Corporate CSR youth training framework'),
-    ('prd3', 'Grassroots Fellowship Cadence', 0, 'Annual fellowship cohort & grant application tracker')
-ON CONFLICT (id) DO NOTHING;
-
--- Tasks
-INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id, reminder_at) VALUES
-    ('tsk1', 'Send CSR alignment deck and program KPIs to Aditi Sharma', '2026-11-29', 'High', 'Pending', 'u_admin', 'deal', 'd1', '2026-11-29 15:00'),
-    ('tsk2', 'Draft preliminary MoU scope for Gramin Seva field deployment', '2026-11-30', 'Medium', 'Pending', 'u_member', 'deal', 'd2', '2026-11-30 11:00')
+    ('prd1', 'Digital Literacy & Laptop Drive', 0, '[Corporate CSR Track] Mobilizing donated hardware and digital learning labs for students'),
+    ('prd2', 'Community Healthcare Delivery Pod', 0, '[Grassroots Implementation Track] On-ground health equity mobilizations with NGO alliances'),
+    ('prd3', 'Grassroots Fellowship Cohort Cadence', 0, '[Fellowship Cohort Track] Annual youth changemaker cohorts & foundation grant awards')
 ON CONFLICT (id) DO NOTHING;

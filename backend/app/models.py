@@ -14,11 +14,13 @@ class DealCreate(BaseModel):
     pipeline_id: str
     stage_id: str
     amount: float = 0.0
-    currency: str = "$"
+    currency: str = "₹"
     probability: int = 10
     closing_date: str
     owner_id: Optional[str] = None
-    source: str = "Inbound"
+    source: str = "Outreach"
+    donation_type: Optional[str] = "CSR Funds"  # CSR Funds, Laptops & Devices, Both (Funds + Tech), Volunteering
+    conversation_notes: Optional[str] = None     # Ongoing conversation / dialogue context
     tags: List[str] = []
 
 class DealUpdate(BaseModel):
@@ -28,6 +30,7 @@ class DealUpdate(BaseModel):
     closing_date: Optional[str] = None
     probability: Optional[int] = None
     owner_id: Optional[str] = None
+    donation_type: Optional[str] = None
     lost_reason: Optional[str] = None
     lost_note: Optional[str] = None
     tags: Optional[List[str]] = None

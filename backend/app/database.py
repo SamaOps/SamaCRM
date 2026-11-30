@@ -105,11 +105,12 @@ def init_db():
             pipeline_id TEXT NOT NULL,
             stage_id TEXT NOT NULL,
             amount REAL DEFAULT 0,
-            currency TEXT DEFAULT '$',
+            currency TEXT DEFAULT '₹',
             probability INTEGER DEFAULT 10,
             closing_date TEXT NOT NULL,
             owner_id TEXT,
-            source TEXT DEFAULT 'Inbound',
+            source TEXT DEFAULT 'Outreach',
+            donation_type TEXT DEFAULT 'CSR Funds',
             lost_reason TEXT,
             lost_note TEXT,
             tags TEXT DEFAULT '[]',
@@ -198,6 +199,12 @@ def init_db():
             at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         """)
+
+        # Migration: ensure donation_type column exists
+        try:
+            conn.execute("ALTER TABLE deals ADD COLUMN donation_type TEXT DEFAULT 'CSR Funds'")
+        except Exception:
+            pass
 
         # Check if users table is empty; if so, populate initial seed
         res = conn.execute("SELECT COUNT(*) as count FROM users").fetchone()

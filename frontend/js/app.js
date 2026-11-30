@@ -14,6 +14,7 @@ const App = {
   activePipelineId: 'corporate',
   viewMode: 'board',
   filterOwner: 'all',
+  filterDonationType: 'all',
   filterOverdue: false,
   activeRecordId: null,
   activeRecordTab: 'timeline',
@@ -460,7 +461,8 @@ const App = {
   },
 
   async filterDeals() {
-    this.filterOwner = document.getElementById('filter-owner').value;
+    this.filterOwner = document.getElementById('filter-owner')?.value || 'all';
+    this.filterDonationType = document.getElementById('filter-donation-type')?.value || 'all';
     this.deals = await API.getDeals(this.activePipelineId, this.filterOwner);
     this.renderBoard();
   },
@@ -507,6 +509,10 @@ const App = {
     return this.deals.filter(d => {
       if (this.filterOverdue && d.closing_date >= today) return false;
       if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
+      if (this.filterDonationType && this.filterDonationType !== 'all') {
+        const dt = d.donation_type || 'CSR Funds';
+        if (dt !== this.filterDonationType) return false;
+      }
       return true;
     });
   },
@@ -594,6 +600,22 @@ const App = {
                 pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Grants / Fellowship</span>`;
               }
 
+              let donationBadge = '';
+              const dt = d.donation_type || 'CSR Funds';
+              if (dt.includes('Laptop') || dt.includes('Hardware')) {
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">💻 Laptops</span>`;
+              } else if (dt.includes('Both')) {
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">🌟 Funds + Tech</span>`;
+              } else if (dt.includes('Volunteering')) {
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">🤝 Volunteering</span>`;
+              } else if (dt.includes('In-Kind')) {
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">📦 In-Kind</span>`;
+              } else {
+                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">💰 CSR Funds</span>`;
+              }
+
+              const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';
+
               return `
                 <div
                   id="card-${d.id}"
@@ -602,8 +624,11 @@ const App = {
                   onclick="App.openRecordDetail('${d.id}')"
                   class="deal-card bg-white p-3 rounded-xl border border-slate-200 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
                 >
-                  <div class="mb-1.5 flex items-center justify-between">
-                    ${pipeBadge}
+                  <div class="mb-1.5 flex items-center justify-between gap-1 flex-wrap">
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${pipeBadge}
+                      ${donationBadge}
+                    </div>
                     <span class="text-[9px] font-medium text-slate-400">${d.source || 'Outreach'}</span>
                   </div>
                   <div class="font-semibold text-xs text-slate-900 leading-snug line-clamp-2">${d.title}</div>
@@ -613,8 +638,11 @@ const App = {
                     <span class="truncate">${this.formatContactName(contact)}</span>
                   </div>
                   <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60 px-2 py-0.5 rounded truncate max-w-[130px]">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
-                    <div class="flex items-center space-x-2">
+                    <div class="flex items-center space-x-1.5 truncate max-w-[150px]">
+                      <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60 px-2 py-0.5 rounded truncate">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
+                      ${amountFormatted}
+                    </div>
+                    <div class="flex items-center space-x-2 shrink-0">
                       <span class="text-[10px] font-medium ${isOverdue ? 'text-red-600 bg-red-50 px-1.5 py-0.2 rounded font-bold' : 'text-slate-400'}">${d.closing_date ? d.closing_date.slice(5) : 'Ongoing'}</span>
                       <img src="${owner.avatar}" title="Owner: ${owner.name}" class="w-5 h-5 rounded-full object-cover border border-slate-200" />
                     </div>
@@ -732,40 +760,60 @@ const App = {
   },
 
   openWonModal(deal) {
-    document.getElementById('won-deal-title').textContent = deal.title;
-    document.getElementById('won-amount-input').value = deal.amount;
-    document.getElementById('modal-won').classList.remove('hidden');
+    const titleEl = document.getElementById('won-deal-title');
+    if (titleEl) titleEl.textContent = deal.title;
+    const dateInput = document.getElementById('won-date-input');
+    if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+    document.getElementById('modal-won')?.classList.remove('hidden');
   },
   closeWonModal() {
-    document.getElementById('modal-won').classList.add('hidden');
+    document.getElementById('modal-won')?.classList.add('hidden');
   },
   async confirmWonDeal() {
     const deal = this.deals.find(d => d.id === this.pendingWonDealId);
     if (deal) {
-      const closingDate = document.getElementById('won-date-input').value || '2026-11-27';
-      await API.updateDeal(deal.id, { stage_id: 's7', amount: 0, closing_date: closingDate, probability: 100 });
+      const milestone = document.getElementById('won-milestone-select')?.value || 'first';
+      const closingDate = document.getElementById('won-date-input')?.value || new Date().toISOString().slice(0, 10);
+      
+      // Select appropriate won stage
+      const wonStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id && s.stage_type === 'won');
+      let targetStage = null;
+      if (milestone === 'recurring' && wonStages.length >= 2) {
+        targetStage = wonStages[1];
+      } else {
+        targetStage = wonStages[0] || { id: 'corp_s5', name: 'First Donation / Grant Received', probability: 100 };
+      }
+
+      await API.updateDeal(deal.id, { stage_id: targetStage.id, closing_date: closingDate, probability: 100 });
       this.closeWonModal();
       await this.refreshData();
-      this.showToast(`Partnership successfully secured with "${deal.title}"`);
+      this.showToast(`Partner onboarded: "${deal.title}" (${targetStage.name})`);
     }
   },
 
   openLostModal(deal) {
-    document.getElementById('lost-deal-title').textContent = deal.title;
-    document.getElementById('modal-lost').classList.remove('hidden');
+    const titleEl = document.getElementById('lost-deal-title');
+    if (titleEl) titleEl.textContent = deal.title;
+    const noteEl = document.getElementById('lost-note-input');
+    if (noteEl) noteEl.value = '';
+    document.getElementById('modal-lost')?.classList.remove('hidden');
   },
   closeLostModal() {
-    document.getElementById('modal-lost').classList.add('hidden');
+    document.getElementById('modal-lost')?.classList.add('hidden');
   },
   async confirmLostDeal() {
     const deal = this.deals.find(d => d.id === this.pendingLostDealId);
     if (deal) {
-      const reason = document.getElementById('lost-reason-select').value;
-      const note = document.getElementById('lost-note-input').value;
-      await API.updateDeal(deal.id, { stage_id: 's8', lost_reason: reason, lost_note: note, probability: 0 });
+      const reason = document.getElementById('lost-reason-select')?.value || 'CSR Grant / Budget Not Aligned';
+      const note = document.getElementById('lost-note-input')?.value || '';
+      
+      const lostStage = this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_type === 'lost') 
+        || { id: 'corp_s7', name: 'Outreach Paused / Not Aligned' };
+
+      await API.updateDeal(deal.id, { stage_id: lostStage.id, lost_reason: reason, lost_note: note, probability: 0 });
       this.closeLostModal();
       await this.refreshData();
-      this.showToast(`Deal marked as Lost (${reason})`);
+      this.showToast(`Outreach paused for "${deal.title}" (${reason})`);
     }
   },
 
@@ -780,8 +828,10 @@ const App = {
 
     document.getElementById('slideover-title').textContent = deal.title;
     document.getElementById('slideover-title-sub').textContent = comp.name;
-    document.getElementById('slideover-meta').textContent = `${comp.name} • ${this.formatContactName(ct)} (${ct.title || 'Lead'})`;
-    document.getElementById('slideover-amount').textContent = (deal.tags && deal.tags[0]) || 'Outreach Lead';
+    const dtLabel = deal.donation_type ? ` • ${deal.donation_type}` : '';
+    const amtLabel = (deal.amount && deal.amount > 0) ? ` • ₹${Number(deal.amount).toLocaleString('en-IN')}` : '';
+    document.getElementById('slideover-meta').textContent = `${comp.name} • ${this.formatContactName(ct)} (${ct.title || 'Lead'})${dtLabel}${amtLabel}`;
+    document.getElementById('slideover-amount').textContent = deal.donation_type || (deal.tags && deal.tags[0]) || 'Outreach Lead';
     document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date}`;
 
     // Chevrons
@@ -1556,6 +1606,12 @@ const App = {
 
     document.getElementById('add-deal-title').value = '';
     document.getElementById('add-deal-closing').value = '2026-12-15';
+    const dtEl = document.getElementById('add-deal-donation-type');
+    if (dtEl) dtEl.value = 'CSR Funds';
+    const amtEl = document.getElementById('add-deal-amount');
+    if (amtEl) amtEl.value = '';
+    const notesEl = document.getElementById('add-deal-conversation-notes');
+    if (notesEl) notesEl.value = '';
 
     // Populate Company dropdown
     const compSelect = document.getElementById('add-deal-company');
@@ -1647,6 +1703,10 @@ const App = {
       : (document.getElementById('add-deal-owner')?.value || this.currentUser?.id || 'u_admin');
     const source = document.getElementById('add-deal-source')?.value || 'Outreach';
 
+    const donationType = document.getElementById('add-deal-donation-type')?.value || 'CSR Funds';
+    const amountVal = parseFloat(document.getElementById('add-deal-amount')?.value) || 0;
+    const conversationNotes = document.getElementById('add-deal-conversation-notes')?.value?.trim() || null;
+
     const stageObj = this.getStage(stageId);
 
     try {
@@ -1656,8 +1716,10 @@ const App = {
         contact_id: contactId,
         pipeline_id: pipelineId,
         stage_id: stageId,
-        amount: 0,
-        currency: '',
+        amount: amountVal,
+        currency: '₹',
+        donation_type: donationType,
+        conversation_notes: conversationNotes,
         probability: stageObj.probability || 10,
         closing_date: closingDate,
         owner_id: ownerId,
