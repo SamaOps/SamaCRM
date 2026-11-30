@@ -93,12 +93,25 @@ def google_auth(payload: GoogleTokenLogin):
 @router.post("/direct-switch")
 def direct_switch(payload: DirectLogin):
     """
-    Fast account selection for testing between ganesh@thesama.in and ganeshpppawar864@gmail.com.
+    Direct work email authentication with automatic onboarding for new team members.
     """
+    email = payload.email.strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Please enter a valid work email address")
+
     with get_db() as conn:
-        user = conn.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (payload.email.strip(),)).fetchone()
+        user = conn.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (email,)).fetchone()
         if not user:
-            raise HTTPException(status_code=404, detail="User not found in CRM")
+            # Auto-onboard new employee
+            role = "Admin" if (email == "ganesh@thesama.in" or email.endswith("@thesama.in")) else "Member"
+            name_part = email.split("@")[0].replace(".", " ").replace("_", " ").title()
+            user_id = f"u_{email.split('@')[0]}"
+            conn.execute("""
+                INSERT INTO users (id, name, email, role, avatar)
+                VALUES (?, ?, ?, ?, ?)
+            """, (user_id, name_part, email, role, "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces"))
+            user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
         return {
             "status": "success",
             "user": dict(user),
