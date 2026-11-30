@@ -4,6 +4,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from .config import settings
 
+try:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    HAS_PSYCOPG2 = True
+except ImportError:
+    HAS_PSYCOPG2 = False
+
 def dict_factory(cursor, row):
     d = {}
     for idx, col in enumerate(cursor.description):
@@ -16,22 +23,124 @@ def dict_factory(cursor, row):
         d[col[0]] = val
     return d
 
+class RowWrapper(dict):
+    def __init__(self, d):
+        super().__init__(d)
+        for k, v in self.items():
+            if isinstance(v, str) and (v.startswith("[") or v.startswith("{")):
+                try:
+                    self[k] = json.loads(v)
+                except Exception:
+                    pass
+
+class CursorWrapper:
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def fetchone(self):
+        if self.cursor.description is None:
+            return None
+        row = self.cursor.fetchone()
+        if row is None:
+            return None
+        return RowWrapper(dict(row))
+
+    def fetchall(self):
+        if self.cursor.description is None:
+            return []
+        rows = self.cursor.fetchall()
+        return [RowWrapper(dict(r)) for r in rows]
+
+    @property
+    def rowcount(self):
+        return self.cursor.rowcount
+
+    @property
+    def description(self):
+        return self.cursor.description
+
+class PGConnWrapper:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=None):
+        cur = self.conn.cursor(cursor_factory=RealDictCursor)
+        if params is not None:
+            sql = sql.replace("?", "%s")
+            if not isinstance(params, (tuple, list, dict)):
+                params = (params,)
+            cur.execute(sql, tuple(params))
+        else:
+            cur.execute(sql)
+        return CursorWrapper(cur)
+
+    def executemany(self, sql, seq_of_params):
+        cur = self.conn.cursor(cursor_factory=RealDictCursor)
+        sql = sql.replace("?", "%s")
+        cur.executemany(sql, seq_of_params)
+        return CursorWrapper(cur)
+
+    def executescript(self, script):
+        cur = self.conn.cursor()
+        cur.execute(script)
+        return cur
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def close(self):
+        self.conn.close()
+
 @contextmanager
 def get_db():
-    conn = sqlite3.connect(settings.DB_PATH, check_same_thread=False)
-    conn.row_factory = dict_factory
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    if settings.DATABASE_URL:
+        if not HAS_PSYCOPG2:
+            raise RuntimeError("psycopg2 is required when DATABASE_URL is set. Please run: pip install psycopg2-binary")
+        raw_conn = psycopg2.connect(settings.DATABASE_URL)
+        conn = PGConnWrapper(raw_conn)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(settings.DB_PATH, check_same_thread=False)
+        conn.row_factory = dict_factory
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 def init_db():
+    if settings.DATABASE_URL:
+        schema_path = Path(__file__).resolve().parent.parent.parent / "supabase_schema.sql"
+        with get_db() as conn:
+            # Ensure tables exist from supabase_schema.sql if needed
+            if schema_path.exists():
+                try:
+                    with open(schema_path, "r") as f:
+                        schema_sql = f.read()
+                    conn.executescript(schema_sql)
+                except Exception as e:
+                    print(f"[Supabase Init] Notice applying schema: {e}")
+            try:
+                conn.execute("ALTER TABLE deals ADD COLUMN IF NOT EXISTS donation_type TEXT DEFAULT 'CSR Funds';")
+            except Exception:
+                pass
+        return
+
     Path(settings.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with get_db() as conn:
         conn.executescript("""
