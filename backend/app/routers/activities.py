@@ -36,6 +36,12 @@ def toggle_task(task_id: str):
         conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (new_status, task_id))
         return {"id": task_id, "status": new_status}
 
+@router.delete("/tasks/{task_id}")
+def delete_task(task_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        return {"id": task_id, "status": "deleted"}
+
 @router.get("/touchpoints")
 def list_touchpoints(deal_id: Optional[str] = None, contact_id: Optional[str] = None):
     with get_db() as conn:

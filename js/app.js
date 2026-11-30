@@ -1021,29 +1021,67 @@ const App = {
     }).join('');
   },
 
-  // Companies
+  // Companies / Partner Organizations
   renderCompanies() {
     const grid = document.getElementById('companies-grid');
     if (!grid) return;
     document.getElementById('badge-companies').textContent = this.companies.length;
 
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+
+    if (this.companies.length === 0) {
+      grid.innerHTML = `
+        <div class="col-span-3 text-center py-16 text-slate-400 bg-white rounded-2xl border border-slate-200">
+          No partner organizations added yet. Click "+ Add Partner Org" to register one.
+        </div>
+      `;
+      return;
+    }
+
     grid.innerHTML = this.companies.map(co => {
       const lContacts = this.contacts.filter(c => c.company_id === co.id);
       const lDeals = this.deals.filter(d => d.company_id === co.id);
-      const sum = lDeals.reduce((s, d) => s + d.amount, 0);
+      const owner = this.getUser(co.owner_id);
+
+      let sectorBadge = co.industry || 'Corporate Partner';
+      let sectorColor = 'bg-blue-50 text-blue-700 border-blue-200';
+      if (sectorBadge.includes('NGO')) sectorColor = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      else if (sectorBadge.includes('Foundation') || sectorBadge.includes('Philanthropic')) sectorColor = 'bg-purple-50 text-purple-700 border-purple-200';
+      else if (sectorBadge.includes('Government')) sectorColor = 'bg-amber-50 text-amber-700 border-amber-200';
 
       return `
-        <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50/30 transition">
-          <div class="flex items-start justify-between">
-            <div>
-              <h3 class="font-bold text-xs text-slate-900">${co.name}</h3>
-              <div class="text-[11px] text-teal-600 mt-0.5">${(co.website || '').replace('https://', '')}</div>
+        <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 class="font-bold text-sm text-slate-900 truncate" title="${co.name}">${co.name}</h3>
+                ${co.website ? `
+                  <a href="${co.website.startsWith('http') ? co.website : 'https://' + co.website}" target="_blank" class="text-[11px] text-teal-700 hover:underline mt-0.5 inline-block truncate max-w-[200px]">
+                    ${co.website.replace('https://', '').replace('http://', '').replace(/\/$/, '')} ↗
+                  </a>
+                ` : `<div class="text-[11px] text-slate-400 mt-0.5">No website registered</div>`}
+              </div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${sectorColor} shrink-0">
+                ${sectorBadge}
+              </span>
             </div>
-            <span class="text-[10px] bg-slate-200 px-2 py-0.5 rounded font-medium">${co.industry || 'Tech'}</span>
+            ${co.location ? `<div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1">📍 ${co.location}</div>` : ''}
           </div>
-          <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-2 text-center text-xs">
-            <div><div class="text-[10px] text-slate-400">Key Contacts</div><div class="font-bold text-slate-800">${lContacts.length}</div></div>
-            <div><div class="text-[10px] text-slate-400">Initiatives</div><div class="font-bold text-teal-700">${lDeals.length}</div></div>
+
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <div class="flex items-center space-x-3 text-[11px] text-slate-500">
+              <span><strong>${lContacts.length}</strong> Contacts</span>
+              <span>•</span>
+              <span><strong>${lDeals.length}</strong> Initiatives</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-[10px] text-slate-400" title="Account Lead: ${owner.name}">${owner.name}</span>
+              ${!isMember ? `
+                <button type="button" onclick="App.deleteCompany('${co.id}')" title="Delete Organization" class="text-slate-300 hover:text-rose-600 p-1 transition">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              ` : ''}
+            </div>
           </div>
         </div>
       `;
@@ -1114,23 +1152,96 @@ const App = {
     }).join('');
   },
 
-  // Activities
+  // Activities & Tasks
+  activitiesFilter: 'all',
+
+  setActivitiesFilter(filter) {
+    this.activitiesFilter = filter;
+    ['all', 'pending', 'completed'].forEach(f => {
+      const btn = document.getElementById(`act-filter-${f}`);
+      if (!btn) return;
+      if (f === filter) {
+        btn.className = 'h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition';
+      } else {
+        btn.className = 'h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
+      }
+    });
+    this.renderActivities();
+  },
+
   renderActivities() {
     const container = document.getElementById('activities-content');
     if (!container) return;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+
+    let list = this.tasks || [];
+    if (this.activitiesFilter === 'pending') {
+      list = list.filter(t => t.status !== 'Completed');
+    } else if (this.activitiesFilter === 'completed') {
+      list = list.filter(t => t.status === 'Completed');
+    }
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div class="py-16 text-center text-slate-400 bg-white rounded-2xl border border-slate-200">
+          <svg class="w-10 h-10 mx-auto text-slate-300 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <div class="font-semibold text-xs text-slate-600">No ${this.activitiesFilter} tasks found</div>
+          <p class="text-[11px] text-slate-400 mt-0.5">Click "+ Add Task" to schedule follow-ups with partners.</p>
+        </div>
+      `;
+      return;
+    }
+
     container.innerHTML = `
-      <div class="space-y-2">
-        ${this.tasks.map(t => `
-          <div class="p-3 border rounded-xl flex items-center justify-between ${t.status === 'Completed' ? 'opacity-60 bg-slate-50' : 'bg-white'}">
-            <div class="flex items-center space-x-3">
-              <input type="checkbox" onchange="App.toggleTask('${t.id}')" ${t.status === 'Completed' ? 'checked' : ''} />
-              <div>
-                <div class="font-semibold text-xs ${t.status === 'Completed' ? 'line-through text-slate-400' : 'text-slate-800'}">${t.subject}</div>
-                <div class="text-[10px] text-slate-400">Due: ${t.due_at} • Priority: ${t.priority}</div>
+      <div class="space-y-2.5">
+        ${list.map(t => {
+          const owner = this.getUser(t.owner_id);
+          const isDone = t.status === 'Completed';
+          const isOverdue = !isDone && t.due_at < today;
+          
+          let relatedLabel = '';
+          if (t.related_id) {
+            const deal = this.deals.find(d => d.id === t.related_id);
+            if (deal) relatedLabel = `• Initiative: ${deal.title}`;
+            else {
+              const comp = this.companies.find(c => c.id === t.related_id);
+              if (comp) relatedLabel = `• Partner: ${comp.name}`;
+            }
+          }
+
+          let prioClass = 'bg-slate-100 text-slate-600 border-slate-200';
+          if (t.priority === 'High') prioClass = 'bg-rose-50 text-rose-700 border-rose-200 font-bold';
+          else if (t.priority === 'Medium') prioClass = 'bg-amber-50 text-amber-700 border-amber-200 font-semibold';
+
+          return `
+            <div class="p-3.5 bg-white border border-slate-200 rounded-xl hover:border-teal-300 hover:shadow-xs transition flex items-center justify-between gap-3 ${isDone ? 'opacity-60 bg-slate-50' : ''}">
+              <div class="flex items-start space-x-3 min-w-0">
+                <input type="checkbox" onchange="App.toggleTask('${t.id}')" ${isDone ? 'checked' : ''} class="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-0 cursor-pointer" />
+                <div class="min-w-0">
+                  <div class="font-semibold text-xs text-slate-900 leading-snug ${isDone ? 'line-through text-slate-400' : ''}">${t.subject}</div>
+                  <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-2 truncate">
+                    <span class="px-1.5 py-0.2 rounded border text-[10px] ${prioClass}">${t.priority}</span>
+                    <span class="${isOverdue ? 'text-rose-600 font-bold bg-rose-50 px-1.5 py-0.2 rounded' : 'text-slate-400'}">Due: ${t.due_at}</span>
+                    <span class="text-slate-500 truncate font-medium">${relatedLabel}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center space-x-3 shrink-0">
+                <div class="flex items-center space-x-1.5" title="Assigned to ${owner.name}">
+                  <span class="text-[11px] text-slate-500 hidden sm:inline">${owner.name}</span>
+                  <span class="w-6 h-6 rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold flex items-center justify-center">${this.getInitials(owner.name)}</span>
+                </div>
+                ${!isMember ? `
+                  <button type="button" onclick="App.deleteTask('${t.id}')" title="Delete Task" class="text-slate-300 hover:text-rose-600 p-1 transition">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  </button>
+                ` : ''}
               </div>
             </div>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     `;
   },
@@ -1852,6 +1963,161 @@ const App = {
     }
   },
 
+  // Task / Activities Management
+  openAddTaskModal(preselectedDealId) {
+    const modal = document.getElementById('modal-add-task');
+    if (!modal) return;
+    document.getElementById('add-task-subject').value = '';
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    document.getElementById('add-task-due').value = tomorrow.toISOString().slice(0, 10);
+    document.getElementById('add-task-priority').value = 'Medium';
+
+    const dealSelect = document.getElementById('add-task-deal');
+    if (dealSelect) {
+      dealSelect.innerHTML = `<option value="">-- None / General Follow-up --</option>` +
+        this.deals.map(d => `<option value="${d.id}" ${d.id === preselectedDealId ? 'selected' : ''}>${d.title} (${this.getCompany(d.company_id).name})</option>`).join('');
+    }
+
+    const ownerSelect = document.getElementById('add-task-owner');
+    if (ownerSelect) {
+      if (this.currentUser && this.currentUser.role === 'Member') {
+        ownerSelect.innerHTML = `<option value="${this.currentUser.id}" selected>${this.currentUser.name} (Assigned to you)</option>`;
+        ownerSelect.disabled = true;
+      } else {
+        ownerSelect.disabled = false;
+        ownerSelect.innerHTML = this.users.map(u => `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u_admin') ? 'selected' : ''}>${u.name} (${u.role})</option>`).join('');
+      }
+    }
+
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-task-subject')?.focus(), 50);
+  },
+
+  closeAddTaskModal() {
+    document.getElementById('modal-add-task')?.classList.add('hidden');
+  },
+
+  async submitAddTask() {
+    const subject = document.getElementById('add-task-subject').value.trim();
+    const dueAt = document.getElementById('add-task-due').value;
+    if (!subject || !dueAt) {
+      this.showToast('Please provide subject and due date', null, true);
+      return;
+    }
+    const priority = document.getElementById('add-task-priority').value;
+    const dealId = document.getElementById('add-task-deal').value || null;
+    const ownerId = document.getElementById('add-task-owner').value;
+
+    const btn = document.getElementById('btn-save-task');
+    if (btn) btn.disabled = true;
+
+    try {
+      await API.createTask({
+        subject,
+        due_at: dueAt,
+        priority,
+        status: 'Pending',
+        owner_id: ownerId,
+        related_type: 'deal',
+        related_id: dealId || ''
+      });
+      this.closeAddTaskModal();
+      await this.refreshData();
+      this.showToast(`Scheduled task "${subject}"`);
+    } catch (e) {
+      this.showToast(`Error creating task: ${e.message}`, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async deleteTask(taskId) {
+    if (!confirm('Are you sure you want to delete this task?')) return;
+    try {
+      await API.deleteTask(taskId);
+      this.showToast('Task deleted');
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Could not delete task: ${e.message}`, null, true);
+    }
+  },
+
+  // Company / Partner Management
+  openAddCompanyModal() {
+    const modal = document.getElementById('modal-add-company');
+    if (!modal) return;
+    document.getElementById('add-company-name').value = '';
+    document.getElementById('add-company-location').value = '';
+    document.getElementById('add-company-website').value = '';
+    document.getElementById('add-company-industry').value = 'Corporate CSR';
+
+    const ownerSelect = document.getElementById('add-company-owner');
+    if (ownerSelect) {
+      if (this.currentUser && this.currentUser.role === 'Member') {
+        ownerSelect.innerHTML = `<option value="${this.currentUser.id}" selected>${this.currentUser.name} (Assigned to you)</option>`;
+        ownerSelect.disabled = true;
+      } else {
+        ownerSelect.disabled = false;
+        ownerSelect.innerHTML = this.users.map(u => `<option value="${u.id}" ${u.id === (this.currentUser?.id || 'u_admin') ? 'selected' : ''}>${u.name} (${u.role})</option>`).join('');
+      }
+    }
+
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('add-company-name')?.focus(), 50);
+  },
+
+  closeAddCompanyModal() {
+    document.getElementById('modal-add-company')?.classList.add('hidden');
+  },
+
+  async submitAddCompany() {
+    const name = document.getElementById('add-company-name').value.trim();
+    if (!name) {
+      this.showToast('Please enter organization name', null, true);
+      return;
+    }
+    const industry = document.getElementById('add-company-industry').value;
+    const location = document.getElementById('add-company-location').value.trim();
+    const website = document.getElementById('add-company-website').value.trim();
+    const ownerId = document.getElementById('add-company-owner').value;
+
+    const btn = document.getElementById('btn-save-company');
+    if (btn) btn.disabled = true;
+
+    try {
+      await API.createCompany({
+        name,
+        industry,
+        location,
+        website,
+        owner_id: ownerId,
+        tags: [industry]
+      });
+      this.closeAddCompanyModal();
+      await this.refreshData();
+      this.showToast(`Added partner organization "${name}"`);
+    } catch (e) {
+      this.showToast(`Error adding organization: ${e.message}`, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async deleteCompany(companyId) {
+    const comp = this.companies.find(c => c.id === companyId);
+    if (!comp) return;
+    if (!confirm(`Are you sure you want to delete "${comp.name}"?`)) return;
+
+    try {
+      await API.deleteCompany(companyId);
+      this.showToast(`Deleted organization "${comp.name}"`);
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Could not delete organization: ${e.message}`, null, true);
+    }
+  },
+
   openCmdK() {
     document.getElementById('modal-cmdk').classList.remove('hidden');
     document.getElementById('cmdk-input').focus();
@@ -1910,6 +2176,8 @@ const App = {
         this.closeRecordDetail();
         this.closeAddDealModal();
         this.closeAddContactModal();
+        this.closeAddTaskModal();
+        this.closeAddCompanyModal();
         this.closeStageModal();
         this.closeProgramModal();
         this.closeWonModal();

@@ -191,14 +191,19 @@
             <span id="badge-contacts" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">25</span>
           </button>
 
-          <!-- Companies -->
+          <!-- Companies / Partners -->
           <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="companies">
             <div class="flex items-center space-x-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="14" height="18" x="5" y="3" rx="2"/>
-                <path d="M10 21v-2h4v2"/>
+                <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+                <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+                <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+                <path d="M10 6h4"/>
+                <path d="M10 10h4"/>
+                <path d="M10 14h4"/>
+                <path d="M10 18h4"/>
               </svg>
-              <span>Companies</span>
+              <span>Companies / Partners</span>
             </div>
             <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">12</span>
           </button>
@@ -404,10 +409,18 @@
           </div>
         </section>
 
-        <!-- COMPANIES VIEW -->
+        <!-- COMPANIES / PARTNERS VIEW -->
         <section id="view-companies" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
-          <div class="pb-4 border-b border-slate-200 mb-6 font-bold text-base">Target Accounts</div>
-          <div id="companies-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+          <div class="pb-4 border-b border-slate-200 mb-6 flex items-center justify-between">
+            <div>
+              <h2 class="font-bold text-base text-slate-900">Partner Organizations & Companies</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Corporate CSR sponsors, implementation NGOs, and philanthropic foundations</p>
+            </div>
+            <button type="button" onclick="App.openAddCompanyModal()" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs transition flex items-center space-x-1.5">
+              <span>+ Add Partner Org</span>
+            </button>
+          </div>
+          <div id="companies-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
         <!-- PROGRAMS & OFFERINGS VIEW -->
@@ -428,11 +441,25 @@
         </section>
 
         <!-- ACTIVITIES VIEW -->
-        <section id="view-activities" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-white">
-          <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0 font-bold text-sm">
-            <span>Tasks & Follow-up Cadence</span>
+        <section id="view-activities" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-slate-50">
+          <div class="h-14 min-h-[56px] border-b border-slate-200 px-6 bg-white flex items-center justify-between shrink-0">
+            <div>
+              <h2 class="font-bold text-sm text-slate-900">Tasks & Follow-up Cadence</h2>
+              <p class="text-[11px] text-slate-500">Track and schedule partner communications and next steps</p>
+            </div>
+            <div class="flex items-center space-x-2.5">
+              <!-- Filter Tabs: All / Pending / Completed -->
+              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+                <button type="button" onclick="App.setActivitiesFilter('all')" id="act-filter-all" class="h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition">All</button>
+                <button type="button" onclick="App.setActivitiesFilter('pending')" id="act-filter-pending" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Pending</button>
+                <button type="button" onclick="App.setActivitiesFilter('completed')" id="act-filter-completed" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Completed</button>
+              </div>
+              <button type="button" onclick="App.openAddTaskModal()" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs transition flex items-center space-x-1.5">
+                <span>+ Add Task</span>
+              </button>
+            </div>
           </div>
-          <div id="activities-content" class="flex-1 overflow-y-auto p-4"></div>
+          <div id="activities-content" class="flex-1 overflow-y-auto p-6 space-y-2.5"></div>
         </section>
 
         <!-- REPORTS VIEW (SAMA OUTREACH HUB: ADVANCED TELEMETRY & ANALYTICS) -->
@@ -1020,6 +1047,114 @@
         <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
           <button type="button" onclick="App.closeProgramModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
           <button type="submit" id="btn-save-program" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Add Program</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD TASK (ACTIVITIES) -->
+  <div id="modal-add-task" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Schedule Follow-up / Task</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Assign an actionable next step to a partner or initiative</p>
+        </div>
+        <button onclick="App.closeAddTaskModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitAddTask();" class="space-y-3.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Task / Action Subject <span class="text-red-500">*</span></label>
+          <input type="text" id="add-task-subject" required placeholder="e.g. Call Aditi to review CSR budget & MoU draft" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Due Date <span class="text-red-500">*</span></label>
+            <input type="date" id="add-task-due" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Priority</label>
+            <select id="add-task-priority" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <option value="High">High Priority</option>
+              <option value="Medium" selected>Medium Priority</option>
+              <option value="Low">Low Priority</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Related Partner / Initiative (Optional)</label>
+          <select id="add-task-deal" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <option value="">-- None / General Follow-up --</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Assigned Team Member</label>
+          <select id="add-task-owner" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <!-- populated dynamically -->
+          </select>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeAddTaskModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" id="btn-save-task" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Schedule Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD COMPANY / PARTNER -->
+  <div id="modal-add-company" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Add Partner Organization</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Register a company, CSR trust, or NGO partner</p>
+        </div>
+        <button onclick="App.closeAddCompanyModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitAddCompany();" class="space-y-3.5">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Organization / Partner Name <span class="text-red-500">*</span></label>
+          <input type="text" id="add-company-name" required placeholder="e.g. Tata Trusts / Azim Premji Philanthropic" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Partner Sector / Type</label>
+            <select id="add-company-industry" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+              <option value="Corporate CSR">Corporate CSR</option>
+              <option value="Implementation NGO">Implementation NGO</option>
+              <option value="Philanthropic Foundation">Philanthropic Foundation</option>
+              <option value="Government / Institutional">Government / Institutional</option>
+              <option value="Education & Skilling">Education & Skilling</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Location / City</label>
+            <input type="text" id="add-company-location" placeholder="Mumbai, India" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Official Website</label>
+          <input type="url" id="add-company-website" placeholder="https://example.org" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Account Lead / Owner</label>
+          <select id="add-company-owner" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
+            <!-- populated dynamically -->
+          </select>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeAddCompanyModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" id="btn-save-company" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Add Partner Organization</button>
         </div>
       </form>
     </div>

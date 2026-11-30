@@ -27,3 +27,9 @@ def create_company(payload: CompanyCreate):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (cid, payload.name, payload.website, payload.industry, payload.size, payload.location, payload.owner_id, json.dumps(payload.tags)))
         return {"id": cid, "status": "created"}
+
+@router.delete("/{company_id}")
+def delete_company(company_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+        return {"id": company_id, "status": "deleted"}

@@ -50,12 +50,15 @@ const API = {
     return this.req(`/contacts/${id}`, { method: 'DELETE' });
   },
 
-  // Companies
+  // Companies / Partners
   getCompanies() {
     return this.req('/companies');
   },
   createCompany(data) {
     return this.req('/companies', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteCompany(id) {
+    return this.req(`/companies/${id}`, { method: 'DELETE' });
   },
 
   // Products / Programs
@@ -92,6 +95,9 @@ const API = {
   },
   toggleTask(id) {
     return this.req(`/activities/tasks/${id}/toggle`, { method: 'PATCH' });
+  },
+  deleteTask(id) {
+    return this.req(`/activities/tasks/${id}`, { method: 'DELETE' });
   },
   getTouchpoints(dealId = '', contactId = '') {
     const params = new URLSearchParams();
