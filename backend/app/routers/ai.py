@@ -1,5 +1,6 @@
-from fastapi import APIRouter
-from ..database import get_db
+from fastapi import APIRouter, Header
+from typing import Optional
+from ..database import get_db, resolve_scoped_actor
 from ..models import AIChatRequest, AIDraftOutreachRequest, AIAnalyzeDealRequest, AIParseContactRequest
 from ..services.rag_service import rag_service
 from ..services.gemini_service import gemini_service
@@ -17,38 +18,174 @@ def ai_chat(payload: AIChatRequest):
     return rag_service.chat_with_crm(payload.query, payload.context_record_id, payload.user_id)
 
 @router.post("/draft-outreach")
-def ai_draft_outreach(payload: AIDraftOutreachRequest):
+def ai_draft_outreach(
+    payload: AIDraftOutreachRequest,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+):
     """
-    Generates personalized multi-channel copy (Email, LinkedIn, WhatsApp)
-    tailored to the target prospect's industry, title, and past touchpoint history.
+    Generates personalized, NGO/CSR-focused outreach copy tailored dynamically
+    to the Partner Organization, Contact, Initiative stage, recent touchpoints,
+    prior email thread, and shared CRM documents.
     """
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
-        contact = conn.execute("SELECT * FROM contacts WHERE id = ?", (payload.contact_id,)).fetchone()
-        company = conn.execute("SELECT * FROM companies WHERE id = ?", (contact["company_id"],)).fetchone() if contact else None
         deal = conn.execute("SELECT * FROM deals WHERE id = ?", (payload.deal_id,)).fetchone() if payload.deal_id else None
-        recent_touches = conn.execute("SELECT * FROM touchpoints WHERE contact_id = ? ORDER BY occurred_at DESC LIMIT 3", (payload.contact_id,)).fetchall() if contact else []
+        contact_id = payload.contact_id if payload.contact_id and payload.contact_id != "direct" else (deal["contact_id"] if deal else None)
+        contact = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone() if contact_id else None
+
+        company_id = payload.company_id or (deal["company_id"] if deal else None) or (contact["company_id"] if contact else None)
+        company = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone() if company_id else None
+
+        stage = conn.execute("SELECT name, stage_type FROM stages WHERE id = ?", (deal["stage_id"],)).fetchone() if deal and deal["stage_id"] else None
+        owner_id = (actor["id"] if actor else None) or (deal["owner_id"] if deal else None)
+        owner = conn.execute("SELECT name, email FROM users WHERE id = ?", (owner_id,)).fetchone() if owner_id else None
+
+        recent_touches = []
+        if payload.deal_id:
+            recent_touches = conn.execute(
+                "SELECT channel, direction, outcome, note, occurred_at FROM touchpoints WHERE deal_id = ? ORDER BY occurred_at DESC LIMIT 4",
+                (payload.deal_id,),
+            ).fetchall()
+        elif contact_id:
+            recent_touches = conn.execute(
+                "SELECT channel, direction, outcome, note, occurred_at FROM touchpoints WHERE contact_id = ? ORDER BY occurred_at DESC LIMIT 4",
+                (contact_id,),
+            ).fetchall()
+
+        recent_emails = []
+        if payload.deal_id:
+            recent_emails = conn.execute(
+                "SELECT direction, from_name, subject, snippet, sent_at FROM emails WHERE deal_id = ? ORDER BY sent_at DESC LIMIT 2",
+                (payload.deal_id,),
+            ).fetchall()
+        elif company_id:
+            recent_emails = conn.execute(
+                "SELECT direction, from_name, subject, snippet, sent_at FROM emails WHERE company_id = ? ORDER BY sent_at DESC LIMIT 2",
+                (company_id,),
+            ).fetchall()
+
+        shared_docs = []
+        if payload.deal_id or company_id:
+            shared_docs = conn.execute(
+                "SELECT title, doc_type FROM documents WHERE (deal_id = ? OR company_id = ?) ORDER BY created_at DESC LIMIT 4",
+                (payload.deal_id or "", company_id or ""),
+            ).fetchall()
 
     contact_dict = dict(contact) if contact else {}
     company_dict = dict(company) if company else {}
     deal_dict = dict(deal) if deal else {}
     touches_list = [dict(t) for t in recent_touches]
+    emails_list = [dict(e) for e in recent_emails]
+    docs_list = [dict(d) for d in shared_docs]
+
+    org_name = company_dict.get("name") or "your organization"
+    org_industry = company_dict.get("industry") or "Corporate CSR Partner"
+    raw_first = (contact_dict.get("first_name") or "").strip()
+    raw_last = (contact_dict.get("last_name") or "").strip()
+    is_generic_lead = not raw_first or raw_first.lower() in ("lead", "unknown", "csr")
+    recipient_name = f"{org_name} CSR / Partnerships Team" if is_generic_lead else f"{raw_first} {raw_last}".strip()
+    greeting_name = "Team" if is_generic_lead else raw_first
+
+    sender_name = (actor["name"] if actor else None) or (owner["name"] if owner else "Sama Partnerships Team")
+    stage_name = stage["name"] if stage else "Initial Outreach"
+    donation_type = deal_dict.get("donation_type") or "CSR Funds & Refurbished Laptops"
+    initiative_title = deal_dict.get("title") or f"{org_name} x Sama Digital Foundation Partnership"
 
     prompt = f"""
-Draft a high-conversion {payload.channel} outreach message for this prospect:
-- Contact: {contact_dict.get('first_name', '')} {contact_dict.get('last_name', '')} ({contact_dict.get('title', 'Leader')})
-- Company: {company_dict.get('name', 'Target Account')} ({company_dict.get('industry', 'Tech')})
-- Deal Context: {deal_dict.get('title', 'Outbound Lead')} (${deal_dict.get('amount', '25000')})
-- Recent Touchpoints: {json.dumps(touches_list)}
-- Desired Tone: {payload.tone}
-- Custom Instructions: {payload.custom_instructions or 'Focus on scaling qualified meetings with dedicated SDR pods'}
+Draft a polished, professional {payload.channel} outreach message on behalf of Sama Digital Foundation (thesama.in).
 
-Format as:
-Subject: ... (if Email)
-Body: ...
+CRM Context:
+- Partner Organization: {org_name} ({org_industry}{(', ' + company_dict['location']) if company_dict.get('location') else ''})
+- Recipient: {recipient_name}{(' — ' + contact_dict['title']) if contact_dict.get('title') else ''}
+- Greeting Name to Use: {greeting_name}
+- Initiative: {initiative_title}
+- Current Pipeline Stage: {stage_name}
+- Contribution Focus: {donation_type}
+- Recent Touchpoints: {json.dumps(touches_list, default=str)}
+- Recent Email Thread Context: {json.dumps(emails_list, default=str)}
+- Shared CRM Documents: {json.dumps(docs_list, default=str)}
+- Sender Sign-off: {sender_name}, Sama Digital Foundation
+- Desired Tone: {payload.tone}
+- Extra Notes / Subject Hint: {payload.custom_instructions or 'Tailor cleanly to the current pipeline stage and contribution focus.'}
+
+Guidelines:
+1. Keep it concise (120-180 words), warm, credible, and executive-ready.
+2. Tailor directly to the pipeline stage (e.g. introductory pitch vs. follow-up after pitch vs. proposal/MoU alignment).
+3. Reference Sama Digital Foundation's impact work (digital literacy, refurbished laptop access for underserved students, and measurable CSR/NGO co-delivery) naturally.
+4. End with a clear, low-friction call to action (e.g. a 15-minute alignment call this week) and clean sign-off.
+5. Never invent fake statistics or use B2B SDR sales jargon.
+
+Return ONLY valid JSON with exact keys:
+{{
+  "subject": "Clear, professional email subject line",
+  "body": "Full email body starting with greeting and ending with Warm regards,\\n{sender_name}\\nSama Digital Foundation"
+}}
 """
-    system_instruction = "You are a master SDR copywriter for Sama Outreach. Write concise, compelling copy with clear calls to action. Never be generic."
-    draft = gemini_service.generate_content(prompt, system_instruction)
-    return {"draft": draft, "channel": payload.channel, "model": "Gemini 3.8 Flash"}
+    system_instruction = (
+        "You are the Partnerships & CSR Communications Lead at Sama Digital Foundation (thesama.in). "
+        "Write clear, respectful, professional partnership emails tailored to CSR leaders, philanthropic foundations, and NGOs."
+    )
+
+    subject_out = ""
+    body_out = ""
+    raw_json = gemini_service.generate_json(prompt, system_instruction)
+    if raw_json:
+        try:
+            cleaned = raw_json.strip()
+            if "```json" in cleaned:
+                cleaned = cleaned.split("```json")[1].split("```")[0].strip()
+            elif "```" in cleaned:
+                cleaned = cleaned.split("```")[1].split("```")[0].strip()
+            parsed = json.loads(cleaned)
+            subject_out = (parsed.get("subject") or "").strip()
+            body_out = (parsed.get("body") or "").strip()
+        except Exception:
+            pass
+
+    if not body_out:
+        raw_text = gemini_service.generate_content(prompt, system_instruction) or ""
+        # Handle models that return JSON even via generate_content
+        try:
+            cleaned_rt = raw_text.strip()
+            if "```json" in cleaned_rt:
+                cleaned_rt = cleaned_rt.split("```json")[1].split("```")[0].strip()
+            elif "```" in cleaned_rt:
+                cleaned_rt = cleaned_rt.split("```")[1].split("```")[0].strip()
+            if cleaned_rt.startswith("{"):
+                parsed_rt = json.loads(cleaned_rt)
+                subject_out = (parsed_rt.get("subject") or "").strip()
+                body_out = (parsed_rt.get("body") or "").strip()
+        except Exception:
+            pass
+
+    if not body_out and raw_text:
+        m_sub = re.search(r"^Subject:\s*(.+)$", raw_text, flags=re.IGNORECASE | re.MULTILINE)
+        if m_sub:
+            subject_out = m_sub.group(1).strip()
+            body_out = re.sub(r"^Subject:.*\n?", "", raw_text, flags=re.IGNORECASE | re.MULTILINE).strip()
+            body_out = re.sub(r"^Body:\s*\n?", "", body_out, flags=re.IGNORECASE).strip()
+        elif raw_text.strip() and "offline" not in raw_text.lower():
+            body_out = raw_text.strip()
+
+    # Deterministic, professional Sama fallback if Gemini API is offline/unavailable
+    if not body_out:
+        subject_out = subject_out or f"CSR & Digital Literacy Partnership — {org_name} x Sama Digital Foundation"
+        body_out = (
+            f"Dear {greeting_name},\n\n"
+            f"I hope you are doing well.\n\n"
+            f"At Sama Digital Foundation, we work to bridge the digital divide for underserved students through refurbished laptop drives and structured digital literacy programs. "
+            f"Given {org_name}'s commitment to community impact, we would love to explore a collaboration around {donation_type.lower()} under \"{initiative_title}\".\n\n"
+            f"Would you be open to a brief 15-minute call next week to share our impact model and explore alignment?\n\n"
+            f"Warm regards,\n{sender_name}\nSama Digital Foundation"
+        )
+
+    return {
+        "subject": subject_out or f"Partnership Alignment — {org_name} x Sama Digital Foundation",
+        "body": body_out,
+        "draft": body_out,
+        "channel": payload.channel,
+        "model": "Gemini Flash",
+    }
 
 @router.post("/analyze-deal")
 def ai_analyze_deal(payload: AIAnalyzeDealRequest):

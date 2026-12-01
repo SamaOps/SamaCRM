@@ -110,10 +110,11 @@ class AIChatRequest(BaseModel):
     user_id: Optional[str] = "u1"
 
 class AIDraftOutreachRequest(BaseModel):
-    contact_id: str
+    contact_id: Optional[str] = None
     deal_id: Optional[str] = None
+    company_id: Optional[str] = None
     channel: str = "Email"
-    tone: str = "Professional & High Value"
+    tone: str = "Professional & Warm NGO Partnership"
     custom_instructions: Optional[str] = None
 
 class AIAnalyzeDealRequest(BaseModel):

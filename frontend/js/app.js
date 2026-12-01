@@ -3666,15 +3666,41 @@ const App = {
   },
 
   async generateEmailAiDraft() {
-    const contactId = document.getElementById('em-ctx-contact-id')?.value || (this.contacts[0]?.id || 'direct');
+    const contactId = document.getElementById('em-ctx-contact-id')?.value || null;
     const dealId = document.getElementById('em-ctx-deal-id')?.value || null;
+    const companyId = document.getElementById('em-ctx-company-id')?.value || null;
+    const subjectHint = document.getElementById('em-subject-input')?.value?.trim() || null;
+    const bodyHint = document.getElementById('em-body-input')?.value?.trim() || null;
+    const customInstructions = [
+      subjectHint ? `Subject/Topic: ${subjectHint}` : '',
+      bodyHint ? `Draft notes to refine: ${bodyHint}` : ''
+    ].filter(Boolean).join(' | ') || null;
+
+    const btn = document.querySelector('button[onclick="App.generateEmailAiDraft()"]');
+    const origText = btn ? btn.textContent : 'Draft with Gemini AI';
+    if (btn) { btn.disabled = true; btn.textContent = 'Drafting with Gemini...'; }
+
     try {
-      const res = await API.aiDraftOutreach(contactId, dealId, 'Email', 'Warm NGO CSR Partnership');
-      if (res?.subject) document.getElementById('em-subject-input').value = res.subject;
-      if (res?.draft) document.getElementById('em-body-input').value = res.draft;
-      this.showToast('AI draft generated');
+      const res = await API.aiDraftOutreach(
+        contactId,
+        dealId,
+        'Email',
+        'Professional & Warm NGO Partnership',
+        customInstructions,
+        companyId
+      );
+      const curSubj = document.getElementById('em-subject-input')?.value?.trim() || '';
+      if (res?.subject && (!curSubj || !curSubj.toLowerCase().startsWith('re:'))) {
+        document.getElementById('em-subject-input').value = res.subject;
+      }
+      if (res?.body || res?.draft) {
+        document.getElementById('em-body-input').value = res.body || res.draft;
+      }
+      this.showToast('Professional AI draft generated');
     } catch (e) {
       this.showToast(`AI Draft error: ${e.message}`, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origText; }
     }
   },
 

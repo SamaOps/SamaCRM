@@ -167,12 +167,13 @@ const API = {
       body: JSON.stringify({ query, context_record_id: contextRecordId, user_id: userId })
     });
   },
-  aiDraftOutreach(contactId, dealId = null, channel = 'Email', tone = 'Professional', customInstructions = null) {
+  aiDraftOutreach(contactId, dealId = null, channel = 'Email', tone = 'Professional & Warm NGO Partnership', customInstructions = null, companyId = null) {
     return this.req('/ai/draft-outreach', {
       method: 'POST',
       body: JSON.stringify({
-        contact_id: contactId,
-        deal_id: dealId,
+        contact_id: contactId || null,
+        deal_id: dealId || null,
+        company_id: companyId || null,
         channel,
         tone,
         custom_instructions: customInstructions
