@@ -283,7 +283,28 @@ const App = {
     if (!name) return 'U';
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
+    return name[0].toUpperCase();
+  },
+
+  getOwnerAvatarHtml(owner, sizeClass = 'w-6 h-6 text-[10px]') {
+    const name = (owner && owner.name) ? owner.name : 'Sama';
+    const letter = this.getInitials(name);
+    const palettes = [
+      'bg-teal-600 text-white',
+      'bg-indigo-600 text-white',
+      'bg-blue-600 text-white',
+      'bg-emerald-600 text-white',
+      'bg-purple-600 text-white',
+      'bg-amber-600 text-white',
+      'bg-rose-600 text-white',
+      'bg-cyan-700 text-white',
+    ];
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) % palettes.length;
+    }
+    const colorCls = palettes[Math.abs(hash) % palettes.length];
+    return `<span title="Owner: ${name}" class="${sizeClass} rounded-full ${colorCls} font-bold inline-flex items-center justify-center shrink-0 shadow-2xs ring-2 ring-white select-none">${letter}</span>`;
   },
 
   getContactInitials(c) {
@@ -352,7 +373,7 @@ const App = {
     const pipePool = (this.activePipelineId === 'master')
       ? pool
       : pool.filter(d => d.pipeline_id === this.activePipelineId);
-    const scopePool = (this.activeScope === 'my' || isMember)
+    let scopePool = (this.activeScope === 'my' || isMember)
       ? pipePool.filter(d => d.owner_id === this.currentUser.id)
       : pipePool;
 
@@ -391,6 +412,9 @@ const App = {
           ownerSelect.value = prev;
         }
       }
+      if (this.filterOwner && this.filterOwner !== 'all') {
+        scopePool = scopePool.filter(d => d.owner_id === this.filterOwner);
+      }
       if (contactsOwnerSelect) {
         contactsOwnerSelect.classList.remove('hidden');
         const prevCtOwner = contactsOwnerSelect.value || 'all';
@@ -414,8 +438,8 @@ const App = {
       const manualCnt = scopePool.length - trackerCnt;
       originSelect.innerHTML = `
         <option value="all">All Sources (${scopePool.length})</option>
-        <option value="tracker">From SamaTracker (${trackerCnt})</option>
-        <option value="manual">Manual CRM (${manualCnt})</option>
+        <option value="tracker">SamaTracker (${trackerCnt})</option>
+        <option value="manual">Manual (${manualCnt})</option>
       `;
       originSelect.value = prev;
     }
@@ -431,12 +455,12 @@ const App = {
       });
       const canonical = [
         { val: 'CSR Funds', label: 'CSR Funds' },
-        { val: 'Laptops & Hardware Devices', label: 'Laptops & Devices' },
-        { val: 'Both (CSR Funds + Laptops)', label: 'Both (Funds & Tech)' },
-        { val: 'Employee Volunteering / Mentorship', label: 'Volunteering & Mentorship' },
-        { val: 'Pro Bono / In-Kind Support', label: 'In-Kind Support' }
+        { val: 'Laptops & Hardware Devices', label: 'Laptops' },
+        { val: 'Both (CSR Funds + Laptops)', label: 'Funds + Tech' },
+        { val: 'Employee Volunteering / Mentorship', label: 'Volunteering' },
+        { val: 'Pro Bono / In-Kind Support', label: 'In-Kind' }
       ];
-      dtSelect.innerHTML = `<option value="all">All Contributions (${scopePool.length})</option>` +
+      dtSelect.innerHTML = `<option value="all">All Types (${scopePool.length})</option>` +
         canonical.map(c => `<option value="${c.val}">${c.label} (${dtCounts[c.val] || 0})</option>`).join('');
       if ([...dtSelect.options].some(o => o.value === prev)) {
         dtSelect.value = prev;
@@ -772,15 +796,15 @@ const App = {
         : filtered.filter(d => d.stage_id === stage.id);
 
       return `
-        <div class="kanban-col flex flex-col rounded-xl bg-slate-200/60 border border-slate-200 min-w-[260px] max-w-[280px]" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
-          <div class="p-3 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between sticky top-0 z-10 shadow-xs">
-            <div class="flex items-center space-x-2">
-              <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${stage.color}"></span>
-              <span class="font-semibold text-xs text-slate-800 truncate max-w-[130px]" title="${stage.name}">${stage.name}</span>
-              <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.2 rounded-full">${colDeals.length}</span>
+        <div class="kanban-col flex flex-col rounded-xl bg-slate-200/55 border border-slate-200/90" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
+          <div class="px-3 py-2.5 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2 sticky top-0 z-10 shadow-2xs">
+            <div class="flex items-center space-x-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stage.color}"></span>
+              <span class="font-semibold text-xs text-slate-800 leading-tight line-clamp-2" title="${stage.name}">${stage.name}</span>
+              <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.5 rounded-full shrink-0">${colDeals.length}</span>
             </div>
-            <div class="flex items-center space-x-0.5">
-              <button onclick="App.openAddDealModal('${stage.id}')" title="Add lead to ${stage.name}" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
+            <div class="flex items-center space-x-0.5 shrink-0">
+              <button onclick="App.openAddDealModal('${stage.id}')" title="Add initiative to ${stage.name}" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
               ${(!isMaster && !isMember) ? `
                 <div class="relative inline-block text-left">
                   <button type="button" onclick="App.toggleStageMenu(event, '${stage.id}')" title="Stage Settings" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition text-xs font-bold leading-none">⋮</button>
@@ -795,7 +819,7 @@ const App = {
             </div>
           </div>
 
-          <div class="p-2 flex-1 overflow-y-auto space-y-2.5 min-h-[140px]">
+          <div class="p-2.5 flex-1 overflow-y-auto space-y-2.5 min-h-[140px]">
             ${colDeals.map(d => {
               const company = this.getCompany(d.company_id);
               const contact = this.getContact(d.contact_id);
@@ -804,27 +828,20 @@ const App = {
               const isOverdue = d.closing_date < todayStr && stage.stage_type === 'open';
 
               let pipeBadge = '';
-              if (d.pipeline_id === 'corporate') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Corporate</span>`;
-              } else if (d.pipeline_id === 'ngo') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">NGO Partner</span>`;
-              } else if (d.pipeline_id === 'grants') {
-                pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Grants / Fellowship</span>`;
+              if (isMaster) {
+                if (d.pipeline_id === 'corporate') {
+                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Corporate</span>`;
+                } else if (d.pipeline_id === 'ngo') {
+                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">NGO</span>`;
+                } else if (d.pipeline_id === 'grants') {
+                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Grants</span>`;
+                }
               }
 
-              let donationBadge = '';
-              const dt = d.donation_type || 'CSR Funds';
-              if (dt.includes('Laptop') || dt.includes('Hardware')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">Laptops</span>`;
-              } else if (dt.includes('Both')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Funds + Tech</span>`;
-              } else if (dt.includes('Volunteering')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">Volunteering</span>`;
-              } else if (dt.includes('In-Kind')) {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">In-Kind</span>`;
-              } else {
-                donationBadge = `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">CSR Funds</span>`;
-              }
+              const donationBadge = this.getDonationBadgeHtml(d.donation_type);
+              const sourceTag = this.isFromTracker(d.source)
+                ? `<span class="inline-flex items-center gap-1 text-[10px] font-medium text-teal-700" title="${d.source}"><span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>SamaTracker</span>`
+                : `<span class="text-[10px] text-slate-400 font-medium">Manual</span>`;
 
               const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';
 
@@ -834,29 +851,29 @@ const App = {
                   draggable="true"
                   ondragstart="App.onDragStart('${d.id}')"
                   onclick="App.openRecordDetail('${d.id}')"
-                  class="deal-card bg-white p-3 rounded-xl border border-slate-200 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
+                  class="deal-card bg-white p-3.5 rounded-xl border border-slate-200/90 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
                 >
-                  <div class="mb-1.5 flex items-center justify-between gap-1 flex-wrap">
-                    <div class="flex items-center gap-1 flex-wrap">
+                  <div class="mb-2 flex items-center justify-between gap-1.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                       ${pipeBadge}
                       ${donationBadge}
                     </div>
-                    ${this.getSourceBadgeHtml(d.source)}
+                    ${sourceTag}
                   </div>
-                  <div class="font-semibold text-xs text-slate-900 leading-snug line-clamp-2">${d.title}</div>
+                  <div class="font-semibold text-[12.5px] text-slate-900 leading-snug line-clamp-2">${d.title}</div>
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
                     <span class="font-medium text-slate-700">${company.name}</span>
-                    <span>•</span>
+                    <span class="text-slate-300">•</span>
                     <span class="truncate">${this.formatContactName(contact)}</span>
                   </div>
-                  <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <div class="flex items-center space-x-1.5 truncate max-w-[150px]">
-                      <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60 px-2 py-0.5 rounded truncate">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
+                  <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-1.5 truncate max-w-[165px]">
+                      <span class="text-[10px] font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md truncate">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
                       ${amountFormatted}
                     </div>
                     <div class="flex items-center space-x-2 shrink-0">
-                      <span class="text-[10px] font-medium ${isOverdue ? 'text-red-600 bg-red-50 px-1.5 py-0.2 rounded font-bold' : 'text-slate-400'}">${d.closing_date ? d.closing_date.slice(5) : 'Ongoing'}</span>
-                      <img src="${owner.avatar}" title="Owner: ${owner.name}" class="w-5 h-5 rounded-full object-cover border border-slate-200" />
+                      <span class="text-[10px] font-medium ${isOverdue ? 'text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded font-bold' : 'text-slate-400'}">${d.closing_date ? d.closing_date.slice(5) : 'Ongoing'}</span>
+                      ${this.getOwnerAvatarHtml(owner)}
                     </div>
                   </div>
                 </div>
@@ -904,7 +921,12 @@ const App = {
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
             <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
-            <td class="py-2.5 px-3 text-slate-700">${owner.name}</td>
+            <td class="py-2.5 px-3 text-slate-700">
+              <div class="flex items-center space-x-1.5">
+                ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
+                <span>${owner.name}</span>
+              </div>
+            </td>
             <td class="py-2.5 px-3 text-right">
               <button onclick="App.openRecordDetail('${d.id}')" class="text-teal-600 hover:text-teal-800 font-semibold">Open</button>
             </td>
@@ -1317,7 +1339,12 @@ const App = {
             <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status || 'New Lead'}</span>
             <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches${c.source ? ` • ${c.source}` : ''}</div>
           </td>
-          <td class="py-2.5 px-3 text-slate-600">${owner.name}</td>
+          <td class="py-2.5 px-3 text-slate-600">
+            <div class="flex items-center space-x-1.5">
+              ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
+              <span>${owner.name}</span>
+            </div>
+          </td>
           <td class="py-2.5 px-3 text-right">
             <button onclick="App.openOutreachModal('${c.id}')" class="px-2 py-1 bg-teal-50 text-teal-700 font-semibold rounded hover:bg-teal-100 text-xs">Log Outreach</button>
           </td>
