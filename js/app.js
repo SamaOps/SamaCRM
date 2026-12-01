@@ -341,15 +341,109 @@ const App = {
       }
     }
 
-    // Owner filter dropdown in Pipeline header
+    // Owner filter dropdown in Pipeline header (updated dynamically with counts)
+    this.updateDynamicFilterOptions();
+  },
+
+  updateDynamicFilterOptions() {
+    if (!this.currentUser) return;
+    const isMember = this.currentUser.role === 'Member';
+    const pool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+    const pipePool = (this.activePipelineId === 'master')
+      ? pool
+      : pool.filter(d => d.pipeline_id === this.activePipelineId);
+    const scopePool = (this.activeScope === 'my' || isMember)
+      ? pipePool.filter(d => d.owner_id === this.currentUser.id)
+      : pipePool;
+
+    // 1. Dynamic Owners with live counts
     const ownerSelect = document.getElementById('filter-owner');
     if (ownerSelect) {
+      const prev = this.filterOwner || 'all';
+      const ownerCounts = {};
+      pipePool.forEach(d => {
+        if (d.owner_id) ownerCounts[d.owner_id] = (ownerCounts[d.owner_id] || 0) + 1;
+      });
       if (isMember) {
-        ownerSelect.innerHTML = `<option value="${this.currentUser.id}">My Deals (${this.currentUser.name})</option><option value="all">All Team Deals</option>`;
+        const myCount = ownerCounts[this.currentUser.id] || 0;
+        ownerSelect.innerHTML = `<option value="all">All Team Initiatives (${pipePool.length})</option><option value="${this.currentUser.id}">My Initiatives (${myCount})</option>`;
       } else {
-        ownerSelect.innerHTML = `<option value="all">All Owners</option>` + this.users.map(u => `<option value="${u.id}">${u.name} (${u.role})</option>`).join('');
+        ownerSelect.innerHTML = `<option value="all">All Owners (${pipePool.length})</option>` +
+          this.users.map(u => `<option value="${u.id}">${u.name} (${ownerCounts[u.id] || 0})</option>`).join('');
+      }
+      if ([...ownerSelect.options].some(o => o.value === prev)) {
+        ownerSelect.value = prev;
       }
     }
+
+    // 2. Dynamic Source Origin with live counts
+    const originSelect = document.getElementById('filter-source-origin');
+    if (originSelect) {
+      const prev = this.filterSourceOrigin || 'all';
+      const trackerCnt = scopePool.filter(d => this.isFromTracker(d.source)).length;
+      const manualCnt = scopePool.length - trackerCnt;
+      originSelect.innerHTML = `
+        <option value="all">All Sources (${scopePool.length})</option>
+        <option value="tracker">From SamaTracker (${trackerCnt})</option>
+        <option value="manual">Manual CRM (${manualCnt})</option>
+      `;
+      originSelect.value = prev;
+    }
+
+    // 3. Dynamic Contribution Types with live counts
+    const dtSelect = document.getElementById('filter-donation-type');
+    if (dtSelect) {
+      const prev = this.filterDonationType || 'all';
+      const dtCounts = {};
+      scopePool.forEach(d => {
+        const dt = d.donation_type || 'CSR Funds';
+        dtCounts[dt] = (dtCounts[dt] || 0) + 1;
+      });
+      const canonical = [
+        { val: 'CSR Funds', label: 'CSR Funds' },
+        { val: 'Laptops & Hardware Devices', label: 'Laptops & Devices' },
+        { val: 'Both (CSR Funds + Laptops)', label: 'Both (Funds & Tech)' },
+        { val: 'Employee Volunteering / Mentorship', label: 'Volunteering & Mentorship' },
+        { val: 'Pro Bono / In-Kind Support', label: 'In-Kind Support' }
+      ];
+      dtSelect.innerHTML = `<option value="all">All Contributions (${scopePool.length})</option>` +
+        canonical.map(c => `<option value="${c.val}">${c.label} (${dtCounts[c.val] || 0})</option>`).join('');
+      if ([...dtSelect.options].some(o => o.value === prev)) {
+        dtSelect.value = prev;
+      }
+    }
+
+    // 4. Reset button visibility
+    const resetBtn = document.getElementById('btn-reset-filters');
+    if (resetBtn) {
+      const hasActive = (this.filterOwner !== 'all') || (this.filterSourceOrigin !== 'all') || (this.filterDonationType !== 'all') || this.filterOverdue;
+      resetBtn.classList.toggle('hidden', !hasActive);
+    }
+  },
+
+  async resetPipelineFilters() {
+    this.filterOwner = 'all';
+    this.filterSourceOrigin = 'all';
+    this.filterDonationType = 'all';
+    this.filterOverdue = false;
+    this.sortDealsBy = 'date_asc';
+
+    const ownerSel = document.getElementById('filter-owner');
+    const orgSel = document.getElementById('filter-source-origin');
+    const dtSel = document.getElementById('filter-donation-type');
+    const sortSel = document.getElementById('sort-deals');
+    if (ownerSel) ownerSel.value = 'all';
+    if (orgSel) orgSel.value = 'all';
+    if (dtSel) dtSel.value = 'all';
+    if (sortSel) sortSel.value = 'date_asc';
+
+    const btn = document.getElementById('filter-overdue-btn');
+    const dot = document.getElementById('overdue-dot');
+    if (btn) btn.className = 'h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition';
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-300';
+
+    this.deals = await API.getDeals(this.activePipelineId, 'all');
+    this.renderBoard();
   },
 
   toggleUserMenu(force) {
@@ -597,6 +691,7 @@ const App = {
 
   renderBoard() {
     this.updatePipelineCounts();
+    this.updateDynamicFilterOptions();
     const filtered = this.getFilteredDeals();
     const countEl = document.getElementById('pipeline-deals-count');
     if (countEl) countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'Initiative' : 'Initiatives'}`;

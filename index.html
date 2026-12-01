@@ -92,11 +92,6 @@
 
       <!-- Right Actions -->
       <div class="flex items-center space-x-2 relative">
-        <button onclick="App.openTrackerSyncModal()" class="h-8 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg flex items-center space-x-1.5 text-xs font-semibold border border-slate-200 transition shadow-2xs">
-          <svg class="w-3.5 h-3.5 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          <span class="hidden sm:inline">Feed Context</span>
-        </button>
-
         <button onclick="App.openAddDealModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
           <span>New Initiative</span>
@@ -256,76 +251,39 @@
         
         <!-- PIPELINES VIEW -->
         <section id="view-pipelines" class="module-view flex-1 flex flex-col overflow-hidden">
-          <div class="h-[52px] min-h-[52px] bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 select-none gap-4">
-            <!-- Left: Pipeline Selector Pills with Integrated Counts -->
-            <div class="flex items-center overflow-x-auto no-scrollbar shrink min-w-0 py-1">
-              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0 h-8">
+          <!-- Row 1: Primary Pipeline Tabs & View Switchers -->
+          <div class="bg-white border-b border-slate-100 px-4 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0 select-none">
+            <div class="flex items-center overflow-x-auto no-scrollbar max-w-full">
+              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 h-8 shrink-0">
                 <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+                  <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
                   <span>Corporate Outreach</span>
-                  <span id="pipe-count-corporate" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">1</span>
+                  <span id="pipe-count-corporate" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">0</span>
                 </button>
                 <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                   <span>NGO Partners</span>
-                  <span id="pipe-count-ngo" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">1</span>
+                  <span id="pipe-count-ngo" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
                 </button>
                 <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-purple-500"></span>
+                  <span class="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
                   <span>Grants & Fellowship</span>
-                  <span id="pipe-count-grants" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">1</span>
+                  <span id="pipe-count-grants" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
                 </button>
                 <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                  <span class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
                   <span>Master Overview</span>
-                  <span id="pipe-count-master" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">3</span>
+                  <span id="pipe-count-master" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
                 </button>
               </div>
             </div>
 
-            <!-- Right: Action & Filter Controls -->
             <div class="flex items-center space-x-2 shrink-0">
               <!-- Scope Toggle: My Initiatives vs All Initiatives -->
               <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
                 <button id="scope-pill-my" type="button" onclick="App.setScopeFilter('my')" class="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition text-slate-600 hover:text-slate-800">My Initiatives</button>
                 <button id="scope-pill-all" type="button" onclick="App.setScopeFilter('all')" class="h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition bg-white shadow-xs text-teal-800">All Initiatives</button>
               </div>
-
-              <!-- Owner Filter Dropdown -->
-              <select id="filter-owner" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
-                <option value="all">All Owners</option>
-              </select>
-
-              <!-- Source Origin Segregation Filter -->
-              <select id="filter-source-origin" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
-                <option value="all">All Sources</option>
-                <option value="tracker">From SamaTracker</option>
-                <option value="manual">Manual CRM</option>
-              </select>
-
-              <!-- Donation / Contribution Type Filter -->
-              <select id="filter-donation-type" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
-                <option value="all">All Contribution Types</option>
-                <option value="CSR Funds">CSR Funds</option>
-                <option value="Laptops & Hardware Devices">Laptops & Devices</option>
-                <option value="Both (CSR Funds + Laptops)">Both (Funds & Tech)</option>
-                <option value="Employee Volunteering / Mentorship">Volunteering & Mentorship</option>
-                <option value="Pro Bono / In-Kind Support">In-Kind Support</option>
-              </select>
-
-              <!-- Sort Control -->
-              <select id="sort-deals" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
-                <option value="date_asc">Sort: Target Date</option>
-                <option value="donation_type">Sort: Donation Type</option>
-                <option value="company_asc">Sort: Partner Name (A-Z)</option>
-                <option value="stage_order">Sort: Stage Order</option>
-              </select>
-
-              <!-- Overdue Only Toggle Button -->
-              <button id="filter-overdue-btn" type="button" onclick="App.toggleOverdueFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
-                <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
-                <span>Overdue Only</span>
-              </button>
 
               <!-- Board / List View Mode Switcher -->
               <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
@@ -335,7 +293,57 @@
             </div>
           </div>
 
-          <div id="board-container" class="flex-1 overflow-x-auto p-4 flex space-x-3.5 bg-slate-100/70"></div>
+          <!-- Row 2: Dynamic Filter & Sort Strip -->
+          <div class="bg-slate-50/90 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Owner Filter Dropdown (Dynamically populated with counts) -->
+              <select id="filter-owner" onchange="App.filterDeals()" class="crm-select shrink-0">
+                <option value="all">All Owners</option>
+              </select>
+
+              <!-- Source Origin Segregation Filter (Dynamic counts) -->
+              <select id="filter-source-origin" onchange="App.filterDeals()" class="crm-select shrink-0">
+                <option value="all">All Sources</option>
+                <option value="tracker">From SamaTracker</option>
+                <option value="manual">Manual CRM</option>
+              </select>
+
+              <!-- Donation / Contribution Type Filter (Dynamic counts) -->
+              <select id="filter-donation-type" onchange="App.filterDeals()" class="crm-select shrink-0">
+                <option value="all">All Contribution Types</option>
+                <option value="CSR Funds">CSR Funds</option>
+                <option value="Laptops & Hardware Devices">Laptops & Devices</option>
+                <option value="Both (CSR Funds + Laptops)">Both (Funds & Tech)</option>
+                <option value="Employee Volunteering / Mentorship">Volunteering & Mentorship</option>
+                <option value="Pro Bono / In-Kind Support">In-Kind Support</option>
+              </select>
+
+              <!-- Sort Control -->
+              <select id="sort-deals" onchange="App.filterDeals()" class="crm-select shrink-0">
+                <option value="date_asc">Sort: Target Date</option>
+                <option value="donation_type">Sort: Donation Type</option>
+                <option value="company_asc">Sort: Partner Name (A-Z)</option>
+                <option value="stage_order">Sort: Stage Order</option>
+              </select>
+
+              <!-- Overdue Only Toggle Button -->
+              <button id="filter-overdue-btn" type="button" onclick="App.toggleOverdueFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
+                <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+                <span>Overdue Only</span>
+              </button>
+
+              <!-- Reset Filters Button (Shown dynamically when filtered) -->
+              <button id="btn-reset-filters" type="button" onclick="App.resetPipelineFilters()" class="hidden h-8 px-2.5 rounded-lg text-xs font-semibold text-teal-700 hover:text-teal-900 hover:bg-teal-50 transition whitespace-nowrap">
+                Reset Filters
+              </button>
+            </div>
+
+            <div class="flex items-center space-x-2 text-[11px] font-semibold text-slate-500 shrink-0">
+              <span id="pipeline-deals-count" class="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700">0 Initiatives</span>
+            </div>
+          </div>
+
+          <div id="board-container" class="flex-1 overflow-x-auto p-4 pb-5 flex space-x-3.5 bg-slate-100/70"></div>
           <div id="list-container" class="hidden flex-1 overflow-y-auto bg-white p-4">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
@@ -647,10 +655,10 @@
                 <p class="text-[11px] text-slate-400 mt-0.5">Ongoing outreach discussions and activity logs automatically captured from SamaTracker</p>
               </div>
               <div class="flex items-center space-x-2 flex-wrap gap-y-2">
-                <select id="tracker-feed-member-filter" onchange="App.renderTrackerFeedSection()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500">
+                <select id="tracker-feed-member-filter" onchange="App.renderTrackerFeedSection()" class="crm-select">
                   <option value="all">All Team Members</option>
                 </select>
-                <select id="tracker-feed-channel-filter" onchange="App.renderTrackerFeedSection()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500">
+                <select id="tracker-feed-channel-filter" onchange="App.renderTrackerFeedSection()" class="crm-select">
                   <option value="all">All Channels</option>
                   <option value="Cold call">Cold call</option>
                   <option value="Email">Email</option>
@@ -672,7 +680,7 @@
                 <p class="text-[11px] text-slate-400 mt-0.5">All tracked partnerships segregated by origin, contribution type, stage, and target date</p>
               </div>
               <div class="flex items-center space-x-2">
-                <select id="report-origin-filter" onchange="App.renderReports()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500">
+                <select id="report-origin-filter" onchange="App.renderReports()" class="crm-select">
                   <option value="all">All Origins</option>
                   <option value="tracker">From SamaTracker</option>
                   <option value="manual">Manual CRM</option>
