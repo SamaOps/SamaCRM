@@ -3155,29 +3155,212 @@ const App = {
   // ========================================================
   // HUBSPOT-STYLE EMAILS & INBOUND CONVERSATIONS MODULE
   // ========================================================
+  _escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  },
+
+  isInternalTeamEmail(em) {
+    const from = (em.from_email || '').toLowerCase();
+    return em.direction === 'outbound' || from.endsWith('@thesama.in');
+  },
+
+  isAlertOrStudentNoise(em) {
+    if (em.deal_id || em.company_id || em.contact_id) return false;
+    const from = (em.from_email || '').toLowerCase();
+    const subj = (em.subject || '').toLowerCase();
+    const snip = (em.snippet || '').toLowerCase();
+    if (
+      from.includes('noreply') ||
+      from.includes('no-reply') ||
+      from.includes('accounts.google.com') ||
+      from.includes('otter.ai') ||
+      from.includes('read.ai') ||
+      from.includes('notifications@') ||
+      subj.includes('security alert') ||
+      subj.includes('unable to record') ||
+      subj.includes('spreadsheet shared with you') ||
+      subj.includes('dashboard walk through') ||
+      subj.includes('weekly kickoff')
+    ) {
+      return true;
+    }
+    if (
+      subj.includes('student-requests') ||
+      /student\s+(developer|enquiry|request|laptop|class|grade)/i.test(subj + ' ' + snip) ||
+      /request for (?:refurbished |donated |educational )?laptop/i.test(subj) ||
+      /laptop assistance for/i.test(subj)
+    ) {
+      return true;
+    }
+    return false;
+  },
+
+  _unwrapEmailBlock(blockText) {
+    const lines = blockText.split('\n').map(l => l.trimEnd());
+    const paragraphs = [];
+    let current = [];
+
+    const flush = () => {
+      if (current.length > 0) {
+        paragraphs.push(current.join(' ').replace(/\s{2,}/g, ' ').trim());
+        current = [];
+      }
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) {
+        flush();
+        continue;
+      }
+      const isSalutationOrSignoff =
+        current.length === 0 && (
+          /^(hi|hello|dear|hey)\b.*,$/i.test(line) ||
+          /^(warm\s+regards|warmly|regards|best\s+regards|best|thanks|thank\s+you|sincerely)[,!.]?$/i.test(line)
+        );
+      const isListItem = /^(\d+[.)]|[-*•])\s+/.test(line);
+      const isShortSignLine = current.length === 0 && lines.slice(Math.max(0, i - 1), i).some(p => /regards|warmly|thanks|sincerely/i.test(p)) && line.length <= 45;
+
+      if (isSalutationOrSignoff || isShortSignLine) {
+        flush();
+        paragraphs.push(line);
+        continue;
+      }
+      if (isListItem) {
+        flush();
+        current.push(line);
+        continue;
+      }
+      current.push(line);
+    }
+    flush();
+    return paragraphs;
+  },
+
+  _formatProseHtml(text) {
+    const paragraphs = this._unwrapEmailBlock(text);
+    return paragraphs.map(p => {
+      let safe = this._escapeHtml(p);
+      // Linkify URLs
+      safe = safe.replace(
+        /(https?:\/\/[^\s<]+)/g,
+        '<a href="$1" target="_blank" class="text-teal-700 hover:underline break-all">$1</a>'
+      );
+      // Highlight @Mentions subtly
+      safe = safe.replace(
+        /(^|\s)(@[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/g,
+        '$1<span class="font-semibold text-teal-800 bg-teal-50 px-1 py-0.5 rounded">$2</span>'
+      );
+      const isBullet = /^(\d+[.)]|[-*•])\s+/.test(p);
+      return `<p class="${isBullet ? 'pl-3 border-l-2 border-teal-200 my-1.5' : 'mb-2.5 last:mb-0'}">${safe}</p>`;
+    }).join('');
+  },
+
+  parseFormattedEmailBody(rawText) {
+    let clean = String(rawText || '').replace(/\r\n/g, '\n');
+    // Remove Google Groups footer noise
+    clean = clean.replace(/\n--\s*\nYou received this message because you are subscribed to the Google Groups[\s\S]*$/i, '').trim();
+
+    // Split at Gmail/Outlook quote marker
+    const quoteSplitRe = /\n(?=On\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|\d{1,2}\s+\w+)[^\n]{8,180}(?:\n[^\n]{0,80})?wrote:\s*\n)/i;
+    const fwdSplitRe = /\n(?=-{4,}\s*Forwarded message\s*-{4,})/i;
+    const rawGtRe = /\n(?=>\s)/;
+
+    let idx = -1;
+    for (const re of [quoteSplitRe, fwdSplitRe, rawGtRe]) {
+      const m = clean.match(re);
+      if (m && (idx === -1 || m.index < idx)) {
+        idx = m.index;
+      }
+    }
+
+    let latestBody = idx >= 0 ? clean.slice(0, idx).trim() : clean;
+    let quotedBody = idx >= 0 ? clean.slice(idx).trim() : '';
+
+    // Strip leading quote arrows `> ` from quoted section for cleaner reading
+    if (quotedBody) {
+      quotedBody = quotedBody
+        .split('\n')
+        .map(line => line.replace(/^(>\s*)+/, ''))
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    const quotedCount = quotedBody ? Math.max(1, (quotedBody.match(/wrote:/gi) || []).length) : 0;
+    return { latestBody, quotedBody, quotedCount };
+  },
+
+  _formatEmailTimestamp(ts) {
+    if (!ts) return '';
+    try {
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return String(ts).slice(0, 16).replace('T', ' ');
+      return d.toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return String(ts).slice(0, 16).replace('T', ' ');
+    }
+  },
+
   renderEmailCardHtml(em) {
-    const isInbound = em.direction === 'inbound';
-    const badgeClass = isInbound
+    const isTeam = this.isInternalTeamEmail(em);
+    const badgeClass = !isTeam
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-      : 'bg-blue-50 text-blue-700 border-blue-200';
-    const dirLabel = isInbound ? 'Inbound Reply' : (em.status === 'sent' ? 'Sent via Email' : 'Logged Outbound');
+      : 'bg-teal-50 text-teal-800 border-teal-200';
+    const dirLabel = !isTeam ? 'Prospect Reply' : (em.status === 'sent' ? 'Team Email' : 'Logged Outbound');
     const toText = Array.isArray(em.to_emails) ? em.to_emails.join(', ') : (em.to_emails || '');
+    const senderDisplay = em.from_name || (em.from_email || '').split('@')[0] || 'Unknown';
+    const senderInitials = this.getInitials(senderDisplay);
+    const avatarColors = this.getAvatarColor(senderDisplay);
+
+    const parsed = this.parseFormattedEmailBody(em.body_text || em.snippet || '');
+    const mainHtml = this._formatProseHtml(parsed.latestBody || em.snippet || '');
+    const quotedHtml = parsed.quotedBody ? this._formatProseHtml(parsed.quotedBody) : '';
+    const replyToTarget = !isTeam ? em.from_email : toText;
 
     return `
-      <div class="p-4 bg-white rounded-xl border border-slate-200 space-y-2 hover:border-teal-300 transition">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <div class="font-bold text-slate-900 text-xs truncate">${em.subject || '(no subject)'}</div>
-            <div class="text-[11px] text-slate-500 mt-0.5 truncate">
-              <span class="font-semibold text-slate-700">${em.from_name || em.from_email}</span> &lt;${em.from_email}&gt; &rarr; ${toText}
+      <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden hover:border-teal-300 transition">
+        <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
+          <div class="flex items-center space-x-3 min-w-0">
+            <span class="w-8 h-8 rounded-full ${avatarColors} font-bold text-[11px] flex items-center justify-center shrink-0 border shadow-2xs">${senderInitials}</span>
+            <div class="min-w-0">
+              <div class="flex items-center space-x-2 flex-wrap">
+                <span class="font-bold text-slate-900 text-xs truncate">${this._escapeHtml(senderDisplay)}</span>
+                <span class="text-[11px] text-slate-400 truncate">&lt;${this._escapeHtml(em.from_email)}&gt;</span>
+              </div>
+              <div class="text-[11px] text-slate-500 truncate mt-0.5">To: ${this._escapeHtml(toText)}</div>
             </div>
           </div>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${badgeClass}">${dirLabel}</span>
+          <div class="flex items-center space-x-2 shrink-0">
+            ${em.has_attachments ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">Attachment</span>` : ''}
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${badgeClass}">${dirLabel}</span>
+            <span class="text-[11px] text-slate-400">${this._formatEmailTimestamp(em.sent_at)}</span>
+          </div>
         </div>
-        <div class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50/70 p-3 rounded-lg border border-slate-100">${em.body_text || em.snippet || ''}</div>
-        <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1">
-          <span>${String(em.sent_at || '').slice(0, 16).replace('T', ' ')}</span>
-          <button onclick="App.openComposeEmailModal({ dealId: '${em.deal_id || ''}', companyId: '${em.company_id || ''}', contactId: '${em.contact_id || ''}', threadId: '${em.thread_id}', inReplyTo: '${em.message_id || ''}', toEmail: '${isInbound ? em.from_email : toText}', subject: '${String(em.subject || '').replace(/'/g, "\\'")}' })" class="text-teal-700 font-semibold hover:underline">Reply in Thread</button>
+
+        <div class="px-5 py-4 text-[13px] text-slate-700 leading-relaxed">
+          ${mainHtml}
+
+          ${quotedHtml ? `
+            <details class="mt-4 pt-3 border-t border-slate-100 group">
+              <summary class="inline-flex items-center space-x-1.5 text-[11px] font-semibold text-slate-500 hover:text-teal-700 cursor-pointer select-none bg-slate-100 hover:bg-teal-50 px-2.5 py-1 rounded-lg transition">
+                <span>•••</span>
+                <span>Show previous thread messages (${parsed.quotedCount})</span>
+              </summary>
+              <div class="mt-3 pl-3.5 border-l-2 border-slate-200 text-xs text-slate-500 space-y-2 max-h-96 overflow-y-auto pr-2">
+                ${quotedHtml}
+              </div>
+            </details>
+          ` : ''}
+        </div>
+
+        <div class="px-5 py-2.5 bg-slate-50/40 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <span class="text-slate-400 truncate max-w-md">${this._escapeHtml(em.subject || '(no subject)')}</span>
+          <button onclick="App.openComposeEmailModal({ dealId: '${em.deal_id || ''}', companyId: '${em.company_id || ''}', contactId: '${em.contact_id || ''}', threadId: '${em.thread_id}', inReplyTo: '${em.message_id || ''}', toEmail: '${this._escapeHtml(replyToTarget)}', subject: '${String(em.subject || '').replace(/'/g, "\\'")}' })" class="px-3 py-1 bg-white border border-slate-200 hover:border-teal-500 text-teal-800 font-semibold rounded-lg transition">Reply in Thread</button>
         </div>
       </div>
     `;
@@ -3185,7 +3368,7 @@ const App = {
 
   setEmailFilter(filter) {
     this.emailFilter = filter;
-    ['all', 'inbound', 'outbound', 'unmatched'].forEach(f => {
+    ['outreach', 'all', 'inbound', 'outbound', 'unmatched', 'alerts'].forEach(f => {
       const btn = document.getElementById('em-filter-' + f);
       if (btn) {
         btn.className = f === filter
@@ -3203,13 +3386,12 @@ const App = {
     const sidebarCount = document.getElementById('sidebar-email-count');
 
     const emails = this.emails || [];
+    const outreachEmails = emails.filter(e => !this.isAlertOrStudentNoise(e));
+
     if (sidebarCount) {
-      const unreadOrInbound = emails.filter(e => e.direction === 'inbound' && !e.is_read).length;
-      if (unreadOrInbound > 0) {
-        sidebarCount.textContent = unreadOrInbound;
-        sidebarCount.classList.remove('hidden');
-      } else if (emails.length > 0) {
-        sidebarCount.textContent = emails.length;
+      const countToShow = outreachEmails.length || emails.length;
+      if (countToShow > 0) {
+        sidebarCount.textContent = countToShow;
         sidebarCount.classList.remove('hidden');
       } else {
         sidebarCount.classList.add('hidden');
@@ -3228,13 +3410,15 @@ const App = {
 
     if (!listEl || !detailEl) return;
 
-    const filter = this.emailFilter || 'all';
+    const filter = this.emailFilter || 'outreach';
     const q = (document.getElementById('email-search-input')?.value || '').trim().toLowerCase();
 
     let filtered = emails;
-    if (filter === 'inbound') filtered = filtered.filter(e => e.direction === 'inbound');
-    else if (filter === 'outbound') filtered = filtered.filter(e => e.direction === 'outbound');
-    else if (filter === 'unmatched') filtered = filtered.filter(e => !e.contact_id && !e.company_id);
+    if (filter === 'outreach') filtered = outreachEmails;
+    else if (filter === 'inbound') filtered = outreachEmails.filter(e => !this.isInternalTeamEmail(e));
+    else if (filter === 'outbound') filtered = emails.filter(e => this.isInternalTeamEmail(e));
+    else if (filter === 'unmatched') filtered = outreachEmails.filter(e => !e.contact_id && !e.company_id);
+    else if (filter === 'alerts') filtered = emails.filter(e => this.isAlertOrStudentNoise(e));
 
     if (q) {
       filtered = filtered.filter(e =>
@@ -3259,18 +3443,14 @@ const App = {
     }).sort((a, b) => String(b.latest.sent_at || '').localeCompare(String(a.latest.sent_at || '')));
 
     if (threads.length === 0) {
-      listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">No email conversations yet.<br/><span class="text-[11px]">Connect Gmail or send an outreach email to start tracking prospect threads.</span></div>`;
+      listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">No conversations match this filter.<br/><span class="text-[11px]">Try switching tabs above or click Sync Inbox.</span></div>`;
       detailEl.innerHTML = `
         <div class="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-3">
           <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center border border-teal-100">
             <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
           </div>
-          <h3 class="font-bold text-sm text-slate-900">HubSpot-Style Conversations Inbox</h3>
-          <p class="text-xs text-slate-500">Connect your Gmail / Workspace App Password or point inbound email forwarding to your CRM webhook. Replies from prospects automatically attach to matching Contacts, Partner Organizations, and Initiatives.</p>
-          <div class="flex items-center space-x-2 pt-2">
-            <button onclick="App.openEmailConnectModal()" class="px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50">Connect Gmail / Webhook</button>
-            <button onclick="App.openComposeEmailModal()" class="px-3.5 py-2 bg-teal-700 rounded-lg text-xs font-semibold text-white hover:bg-teal-800">+ Compose First Email</button>
-          </div>
+          <h3 class="font-bold text-sm text-slate-900">No Emails in "${filter}" View</h3>
+          <p class="text-xs text-slate-500">Connect Gmail App Password or switch to the <strong>All</strong> tab to view system notifications or student requests.</p>
         </div>
       `;
       return;
@@ -3283,18 +3463,25 @@ const App = {
     listEl.innerHTML = threads.map(th => {
       const em = th.latest;
       const isSelected = th.threadId === this.selectedEmailThreadId;
-      const ctxTag = em.company_name || em.contact_name?.trim() || 'Unmatched Prospect';
+      const isTeam = this.isInternalTeamEmail(em);
+      const ctxTag = em.company_name || em.contact_name?.trim() || (isTeam ? 'Team Outreach' : 'Unlinked Prospect');
       const isUnmatched = !em.company_id && !em.contact_id;
+      const cleanSnip = (em.snippet || '').replace(/^\[image:[^\]]*\]\s*/i, '');
+      const senderLabel = em.from_name || (em.from_email || '').split('@')[0];
+
       return `
-        <div onclick="App.selectEmailThread('${th.threadId}')" class="p-4 cursor-pointer transition ${isSelected ? 'bg-teal-50/70 border-l-4 border-teal-600' : 'hover:bg-slate-50'}">
+        <div onclick="App.selectEmailThread('${th.threadId}')" class="p-3.5 cursor-pointer transition ${isSelected ? 'bg-teal-50/80 border-l-4 border-teal-600' : 'hover:bg-slate-50'}">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-bold text-xs text-slate-900 truncate">${em.from_name || em.from_email}</span>
-            <span class="text-[10px] text-slate-400 shrink-0">${String(em.sent_at || '').slice(5, 16).replace('T', ' ')}</span>
+            <div class="flex items-center space-x-2 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0 ${isTeam ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
+              <span class="font-bold text-xs text-slate-900 truncate">${this._escapeHtml(senderLabel)}</span>
+            </div>
+            <span class="text-[10px] text-slate-400 shrink-0">${this._formatEmailTimestamp(em.sent_at)}</span>
           </div>
-          <div class="text-xs font-semibold text-slate-800 truncate mt-0.5">${em.subject || '(no subject)'}</div>
-          <div class="text-[11px] text-slate-500 truncate mt-0.5">${em.snippet || ''}</div>
+          <div class="text-xs font-semibold text-slate-800 truncate mt-1">${this._escapeHtml(em.subject || '(no subject)')}</div>
+          <div class="text-[11px] text-slate-500 truncate mt-0.5">${this._escapeHtml(cleanSnip)}</div>
           <div class="flex items-center justify-between mt-2">
-            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${isUnmatched ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-700'}">${ctxTag}</span>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${isUnmatched ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-teal-50 text-teal-800 border border-teal-200'}">${this._escapeHtml(ctxTag)}</span>
             <span class="text-[10px] text-slate-400">${th.messages.length} msg${th.messages.length > 1 ? 's' : ''}</span>
           </div>
         </div>
@@ -3303,28 +3490,34 @@ const App = {
 
     const activeThread = threads.find(t => t.threadId === this.selectedEmailThreadId) || threads[0];
     const head = activeThread.latest;
-    const replyToAddr = head.direction === 'inbound'
+    const isTeamLatest = this.isInternalTeamEmail(head);
+    const toList = Array.isArray(head.to_emails) ? head.to_emails : [];
+    const replyToAddr = !isTeamLatest
       ? head.from_email
-      : (Array.isArray(head.to_emails) ? head.to_emails[0] : '');
+      : (toList.find(addr => !String(addr).toLowerCase().endsWith('@thesama.in')) || toList[0] || '');
 
     detailEl.innerHTML = `
-      <div class="max-w-3xl space-y-4">
-        <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 class="font-bold text-sm text-slate-900">${head.subject || '(no subject)'}</h3>
-            <div class="text-[11px] text-slate-500 mt-1 flex items-center flex-wrap gap-2">
-              ${head.company_id ? `<button onclick="App.openCompanyDetail('${head.company_id}')" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded font-semibold hover:underline">Org: ${head.company_name || 'Open'}</button>` : ''}
-              ${head.contact_id ? `<button onclick="App.openContactDetail('${head.contact_id}')" class="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded font-semibold hover:underline">Contact: ${head.contact_name || 'Open'}</button>` : ''}
-              ${head.deal_id ? `<button onclick="App.openRecordDetail('${head.deal_id}')" class="px-2 py-0.5 bg-teal-50 text-teal-800 rounded font-semibold hover:underline">Initiative: ${head.deal_title || 'Open'}</button>` : ''}
-              ${!head.company_id && !head.deal_id ? `<span class="px-2 py-0.5 bg-amber-50 text-amber-800 rounded font-semibold border border-amber-200">Unmatched Prospect — Link Below</span>` : ''}
+      <div class="max-w-4xl space-y-4">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <h3 class="font-bold text-base text-slate-900 leading-snug">${this._escapeHtml(head.subject || '(no subject)')}</h3>
+              <div class="flex items-center flex-wrap gap-2 mt-2">
+                ${head.company_id ? `<button onclick="App.openCompanyDetail('${head.company_id}')" class="px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-md text-[11px] font-semibold hover:underline">Org: ${this._escapeHtml(head.company_name || 'Open')}</button>` : ''}
+                ${head.contact_id ? `<button onclick="App.openContactDetail('${head.contact_id}')" class="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-md text-[11px] font-semibold hover:underline">Contact: ${this._escapeHtml(head.contact_name || 'Open')}</button>` : ''}
+                ${head.deal_id ? `<button onclick="App.openRecordDetail('${head.deal_id}')" class="px-2.5 py-0.5 bg-teal-50 text-teal-800 rounded-md text-[11px] font-semibold hover:underline">Initiative: ${this._escapeHtml(head.deal_title || 'Open')}</button>` : ''}
+                ${!head.company_id && !head.deal_id ? `<span class="px-2.5 py-0.5 bg-amber-50 text-amber-800 rounded-md text-[11px] font-semibold border border-amber-200">Unlinked Conversation</span>` : ''}
+              </div>
             </div>
+            <button onclick="App.openComposeEmailModal({ dealId: '${head.deal_id || ''}', companyId: '${head.company_id || ''}', contactId: '${head.contact_id || ''}', threadId: '${activeThread.threadId}', inReplyTo: '${head.message_id || ''}', toEmail: '${this._escapeHtml(replyToAddr)}', subject: '${String(head.subject || '').replace(/'/g, "\\'")}' })" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl text-xs shadow-2xs transition shrink-0">Reply</button>
           </div>
-          <div class="flex items-center space-x-2 shrink-0">
-            <select onchange="App.quickLinkEmailDeal('${head.id}', this.value)" class="crm-select">
-              <option value="">Link to Initiative...</option>
-              ${(this.allDeals || this.deals).map(d => `<option value="${d.id}" ${d.id === head.deal_id ? 'selected' : ''}>${d.title}</option>`).join('')}
+
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+            <span class="text-[11px] font-semibold text-slate-500">Associate Thread with CRM Initiative:</span>
+            <select onchange="App.quickLinkEmailDeal('${head.id}', this.value)" class="crm-select max-w-xs flex-1">
+              <option value="">Select Initiative to Link...</option>
+              ${(this.allDeals || this.deals).map(d => `<option value="${d.id}" ${d.id === head.deal_id ? 'selected' : ''}>${this._escapeHtml(d.title)}</option>`).join('')}
             </select>
-            <button onclick="App.openComposeEmailModal({ dealId: '${head.deal_id || ''}', companyId: '${head.company_id || ''}', contactId: '${head.contact_id || ''}', threadId: '${activeThread.threadId}', inReplyTo: '${head.message_id || ''}', toEmail: '${replyToAddr}', subject: '${String(head.subject || '').replace(/'/g, "\\'")}' })" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs transition">Reply</button>
           </div>
         </div>
 

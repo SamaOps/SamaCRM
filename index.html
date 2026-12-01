@@ -550,13 +550,15 @@
           </div>
 
           <div class="px-6 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap shrink-0">
-            <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
-              <button type="button" onclick="App.setEmailFilter('all')" id="em-filter-all" class="h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition">All Threads</button>
-              <button type="button" onclick="App.setEmailFilter('inbound')" id="em-filter-inbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Inbound Replies</button>
-              <button type="button" onclick="App.setEmailFilter('outbound')" id="em-filter-outbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Sent</button>
-              <button type="button" onclick="App.setEmailFilter('unmatched')" id="em-filter-unmatched" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Unmatched Prospects</button>
+            <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs flex-wrap">
+              <button type="button" onclick="App.setEmailFilter('outreach')" id="em-filter-outreach" class="h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition">Outreach &amp; Partners</button>
+              <button type="button" onclick="App.setEmailFilter('all')" id="em-filter-all" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">All</button>
+              <button type="button" onclick="App.setEmailFilter('inbound')" id="em-filter-inbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Prospect Replies</button>
+              <button type="button" onclick="App.setEmailFilter('outbound')" id="em-filter-outbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Team Sent</button>
+              <button type="button" onclick="App.setEmailFilter('unmatched')" id="em-filter-unmatched" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Unlinked</button>
+              <button type="button" onclick="App.setEmailFilter('alerts')" id="em-filter-alerts" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Alerts &amp; Requests</button>
             </div>
-            <input type="text" id="email-search-input" oninput="App.renderEmailsView()" placeholder="Filter threads by prospect, subject, or partner..." class="w-64 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-teal-600 focus:bg-white" />
+            <input type="text" id="email-search-input" oninput="App.renderEmailsView()" placeholder="Search prospect, subject, or partner..." class="w-64 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-teal-600 focus:bg-white" />
           </div>
 
           <div class="flex-1 flex overflow-hidden">

@@ -257,7 +257,7 @@ def upsert_email_record(
     if existing:
         return {"email": dict(existing), "inserted": False}
 
-    counterparties = to_emails if direction == "outbound" else [from_email]
+    counterparties = (to_emails + (cc_emails or [])) if direction == "outbound" else [from_email]
     matched = match_crm_entities(
         conn,
         counterparties,
@@ -470,6 +470,10 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
 
     imported = 0
     scanned = 0
+    # Load internal Sama team emails so team replies synced from shared/CC inboxes are classified as outbound
+    team_rows = conn.execute("SELECT id, email FROM users WHERE email IS NOT NULL").fetchall()
+    team_email_to_id = {r["email"].strip().lower(): r["id"] for r in team_rows if r["email"]}
+
     mail = imaplib.IMAP4_SSL(imap_host, imap_port)
     try:
         mail.login(account["email_address"], password)
@@ -505,7 +509,13 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
                 if not from_addr:
                     continue
 
-                direction = "outbound" if from_addr == user_email else default_dir
+                is_team_sender = (
+                    from_addr == user_email
+                    or from_addr in team_email_to_id
+                    or from_addr.endswith("@thesama.in")
+                )
+                direction = "outbound" if is_team_sender else default_dir
+                msg_owner_id = team_email_to_id.get(from_addr) or account["user_id"]
                 sent_dt_str = None
                 if msg.get("Date"):
                     try:
@@ -528,7 +538,7 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
                     body_html=body_html,
                     message_id=msg_id,
                     in_reply_to=in_reply_to,
-                    owner_id=account["user_id"],
+                    owner_id=msg_owner_id,
                     sent_at=sent_dt_str,
                     has_attachments=len(attachments) > 0,
                     log_touchpoint=True,
