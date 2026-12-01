@@ -175,6 +175,7 @@ def get_bigin_reports(pipeline_id: str = "corporate"):
             SELECT d.id, d.title, d.pipeline_id, p.name as pipeline_name,
                    s.name as stage_name, s.color as stage_color, s.stage_type,
                    COALESCE(d.donation_type, 'CSR Funds') as donation_type,
+                   COALESCE(d.source, 'Outreach') as source,
                    c.name as company_name,
                    ct.first_name, ct.last_name,
                    u.name as owner_name,

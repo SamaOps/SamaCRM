@@ -1,6 +1,8 @@
 import json
 import re
 import uuid
+import time
+import threading
 import logging
 from datetime import date, timedelta
 from typing import Dict, Any, List, Optional, Tuple
@@ -9,6 +11,10 @@ from ..database import get_db
 from .gemini_service import gemini_service
 
 logger = logging.getLogger("tracker_sync")
+
+_AUTO_SYNC_LOCK = threading.Lock()
+_LAST_AUTO_SYNC_TS = 0.0
+AUTO_SYNC_INTERVAL_SECONDS = 90
 
 try:
     import psycopg2
@@ -521,6 +527,36 @@ def sync_from_tracker(since_date: Optional[str] = None, max_slots: int = 12, for
         "remaining_slots": remaining,
         "conversations_synced": total_extracted,
     }
+
+
+def maybe_auto_sync_in_background(since_date: Optional[str] = None, max_slots: int = 8) -> None:
+    """
+    Silently triggers an incremental background sync from SamaTracker if cooldown elapsed.
+    Non-blocking and safe for concurrent requests.
+    """
+    global _LAST_AUTO_SYNC_TS
+    if not settings.TRACKER_DATABASE_URL:
+        return
+    now = time.time()
+    if now - _LAST_AUTO_SYNC_TS < AUTO_SYNC_INTERVAL_SECONDS:
+        return
+    if not _AUTO_SYNC_LOCK.acquire(blocking=False):
+        return
+
+    _LAST_AUTO_SYNC_TS = now
+
+    def _runner():
+        try:
+            sync_from_tracker(since_date=since_date, max_slots=max_slots)
+        except Exception as exc:
+            logger.warning(f"Background SamaTracker sync notice: {exc}")
+        finally:
+            try:
+                _AUTO_SYNC_LOCK.release()
+            except RuntimeError:
+                pass
+
+    threading.Thread(target=_runner, daemon=True).start()
 
 
 def get_tracker_feed_data(since_date: Optional[str] = None) -> Dict[str, Any]:

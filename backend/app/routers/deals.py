@@ -4,11 +4,13 @@ import json
 import uuid
 from ..database import get_db
 from ..models import DealCreate, DealUpdate
+from ..services.tracker_sync_service import maybe_auto_sync_in_background
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 
 @router.get("")
 def list_deals(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None):
+    maybe_auto_sync_in_background(max_slots=6)
     with get_db() as conn:
         query = """
             SELECT d.*, c.name as company_name, ct.first_name, ct.last_name, s.name as stage_name, s.color as stage_color

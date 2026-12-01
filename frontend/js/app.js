@@ -14,11 +14,13 @@ const App = {
   activePipelineId: 'corporate',
   viewMode: 'board',
   filterOwner: 'all',
+  filterSourceOrigin: 'all',
   filterDonationType: 'all',
   sortDealsBy: 'date_asc',
   filterOverdue: false,
   trackerFeed: null,
   isSyncingTracker: false,
+  _autoPollStarted: false,
   activeRecordId: null,
   activeRecordTab: 'timeline',
   draggedDealId: null,
@@ -49,6 +51,10 @@ const App = {
       this.showApp();
       await this.refreshData();
       this.autoSyncTrackerIfNeeded();
+      if (!this._autoPollStarted) {
+        this._autoPollStarted = true;
+        setInterval(() => this.autoSyncTrackerIfNeeded(), 120000);
+      }
     } else {
       this.showLoginGate();
     }
@@ -478,10 +484,22 @@ const App = {
 
   async filterDeals() {
     this.filterOwner = document.getElementById('filter-owner')?.value || 'all';
+    this.filterSourceOrigin = document.getElementById('filter-source-origin')?.value || 'all';
     this.filterDonationType = document.getElementById('filter-donation-type')?.value || 'all';
     this.sortDealsBy = document.getElementById('sort-deals')?.value || this.sortDealsBy || 'date_asc';
     this.deals = await API.getDeals(this.activePipelineId, this.filterOwner);
     this.renderBoard();
+  },
+
+  isFromTracker(sourceStr) {
+    return (sourceStr || '').toLowerCase().includes('samatracker');
+  },
+
+  getSourceBadgeHtml(sourceStr) {
+    if (this.isFromTracker(sourceStr)) {
+      return `<span class="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap" title="${sourceStr}"><span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>SamaTracker</span>`;
+    }
+    return `<span class="text-[9px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap">Manual CRM</span>`;
   },
 
   toggleListSort(col) {
@@ -547,6 +565,8 @@ const App = {
     const filtered = this.deals.filter(d => {
       if (this.filterOverdue && d.closing_date >= today) return false;
       if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
+      if (this.filterSourceOrigin === 'tracker' && !this.isFromTracker(d.source)) return false;
+      if (this.filterSourceOrigin === 'manual' && this.isFromTracker(d.source)) return false;
       if (this.filterDonationType && this.filterDonationType !== 'all') {
         const dt = d.donation_type || 'CSR Funds';
         if (dt !== this.filterDonationType) return false;
@@ -689,7 +709,7 @@ const App = {
                       ${pipeBadge}
                       ${donationBadge}
                     </div>
-                    <span class="text-[9px] font-medium text-slate-400">${d.source || 'Outreach'}</span>
+                    ${this.getSourceBadgeHtml(d.source)}
                   </div>
                   <div class="font-semibold text-xs text-slate-900 leading-snug line-clamp-2">${d.title}</div>
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
@@ -738,6 +758,7 @@ const App = {
 
         let pipeLabel = d.pipeline_id === 'corporate' ? 'Corporate' : (d.pipeline_id === 'ngo' ? 'NGO Partner' : 'Grants');
         const donationBadge = this.getDonationBadgeHtml(d.donation_type);
+        const originBadge = this.getSourceBadgeHtml(d.source);
 
         return `
           <tr class="hover:bg-slate-50 transition">
@@ -746,6 +767,7 @@ const App = {
               <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
             </td>
             <td class="py-2.5 px-3 text-slate-600">${comp.name} • ${this.formatContactName(ct)}</td>
+            <td class="py-2.5 px-3">${originBadge}</td>
             <td class="py-2.5 px-3">${donationBadge}</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
@@ -970,9 +992,12 @@ const App = {
           <div class="font-bold text-slate-800 mb-2">Chronological Touchpoint History</div>
           ${touches.map(tp => `
             <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-2">
                 <span class="font-bold text-teal-700">${tp.channel} (${tp.direction})</span>
-                <span class="text-[10px] bg-slate-200 px-1.5 py-0.2 rounded font-semibold">${tp.outcome}</span>
+                <div class="flex items-center space-x-1.5">
+                  ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
+                  <span class="text-[10px] bg-slate-200 px-1.5 py-0.2 rounded font-semibold">${tp.outcome}</span>
+                </div>
               </div>
               <p class="text-slate-600 text-[11px]">${tp.note}</p>
               <div class="text-[10px] text-slate-400">${tp.occurred_at}</div>
@@ -998,9 +1023,12 @@ const App = {
             <div class="text-xs font-bold text-slate-700">Logged Outreach Interactions (${touches.length})</div>
             ${touches.map(tp => `
               <div class="p-3 bg-white rounded-xl border border-slate-200 space-y-1 hover:border-teal-300 transition">
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-2">
                   <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
-                  <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome}</span>
+                  <div class="flex items-center space-x-1.5">
+                    ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
+                    <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome}</span>
+                  </div>
                 </div>
                 <p class="text-slate-600 text-xs pt-1">${tp.note}</p>
                 <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 mt-2">${tp.occurred_at}</div>
@@ -1105,6 +1133,7 @@ const App = {
       const owner = this.getUser(c.owner_id);
       const initials = this.getContactInitials(c);
       const fullName = this.formatContactName(c);
+      const fromTracker = (this.allDeals || this.deals).some(d => d.contact_id === c.id && this.isFromTracker(d.source));
 
       return `
         <tr class="hover:bg-slate-50 transition">
@@ -1115,6 +1144,7 @@ const App = {
             <div class="font-semibold text-slate-800 flex items-center space-x-2.5">
               <span class="w-6 h-6 shrink-0 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px] uppercase select-none">${initials}</span>
               <span class="truncate">${fullName}</span>
+              ${fromTracker ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 shrink-0">SamaTracker</span>` : ''}
             </div>
           </td>
           <td class="py-2.5 px-3">
@@ -1534,13 +1564,19 @@ const App = {
       // 7. Comprehensive Detailed Records Table
       const dealsTbody = document.getElementById('bigin-deals-report-tbody');
       const badge = document.getElementById('bigin-total-deals-badge');
-      if (badge) badge.textContent = `${data.deals.length} Initiatives`;
+      const originFilter = document.getElementById('report-origin-filter')?.value || 'all';
+      const filteredReportDeals = (data.deals || []).filter(d => {
+        if (originFilter === 'tracker') return this.isFromTracker(d.source);
+        if (originFilter === 'manual') return !this.isFromTracker(d.source);
+        return true;
+      });
+      if (badge) badge.textContent = `${filteredReportDeals.length} Initiatives`;
 
       if (dealsTbody) {
-        if (data.deals.length === 0) {
-          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No initiatives found in CRM.</td></tr>`;
+        if (filteredReportDeals.length === 0) {
+          dealsTbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">No initiatives found for this filter.</td></tr>`;
         } else {
-          dealsTbody.innerHTML = data.deals.map(d => `
+          dealsTbody.innerHTML = filteredReportDeals.map(d => `
             <tr class="hover:bg-slate-50 transition">
               <td class="py-2.5 px-3 font-semibold text-slate-900">
                 <a href="javascript:void(0)" onclick="App.openRecordDetail('${d.id}')" class="hover:text-teal-700 hover:underline">
@@ -1549,6 +1585,7 @@ const App = {
               </td>
               <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
               <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
+              <td class="py-2.5 px-3">${this.getSourceBadgeHtml(d.source)}</td>
               <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d.donation_type)}</td>
               <td class="py-2.5 px-3">
                 <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
@@ -1575,14 +1612,15 @@ const App = {
     try {
       const feed = await API.getTrackerFeed();
       this.trackerFeed = feed;
-      const badge = document.getElementById('tracker-pending-badge');
-      if (badge) {
-        if (feed.pending_sync_count > 0) {
-          badge.textContent = feed.pending_sync_count;
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
-        }
+      const memberFilter = document.getElementById('tracker-feed-member-filter');
+      if (memberFilter && memberFilter.options.length <= 1 && Array.isArray(feed.feed)) {
+        const names = Array.from(new Set(feed.feed.map(i => i.employee_name).filter(Boolean))).sort();
+        names.forEach(n => {
+          const opt = document.createElement('option');
+          opt.value = n;
+          opt.textContent = n;
+          memberFilter.appendChild(opt);
+        });
       }
       if (this.currentModule === 'reports') {
         this.renderTrackerFeedSection();
@@ -1601,12 +1639,9 @@ const App = {
     }
   },
 
-  async syncFromTracker(showFeedback = true) {
+  async syncFromTracker(showFeedback = false) {
     if (this.isSyncingTracker) return;
     this.isSyncingTracker = true;
-    const icon = document.getElementById('sync-tracker-icon');
-    if (icon) icon.classList.add('animate-spin');
-
     try {
       let totalSyncedConvs = 0;
       let totalProcessed = 0;
@@ -1618,41 +1653,38 @@ const App = {
           break;
         }
       }
-      await this.refreshData();
-      if (showFeedback) {
-        if (totalProcessed > 0) {
-          this.showToast(`Synced ${totalProcessed} SamaTracker slots (${totalSyncedConvs} partner conversations updated)`);
-        } else {
-          this.showToast('SamaTracker is already 100% up to date!');
-        }
+      if (totalProcessed > 0) {
+        await this.refreshData();
+      }
+      if (showFeedback && totalProcessed > 0) {
+        this.showToast(`Updated ${totalSyncedConvs} partner conversations from SamaTracker`);
       }
     } catch (e) {
-      if (showFeedback) {
-        this.showToast(`Tracker sync error: ${e.message}`, null, true);
-      }
+      console.warn('Background SamaTracker check:', e.message);
     } finally {
       this.isSyncingTracker = false;
-      if (icon) icon.classList.remove('animate-spin');
     }
   },
 
   async renderTrackerFeedSection() {
     const summaryGrid = document.getElementById('tracker-feed-summary-grid');
     const feedList = document.getElementById('tracker-feed-list');
-    const statusPill = document.getElementById('tracker-feed-status-pill');
     if (!summaryGrid || !feedList) return;
 
     const feed = this.trackerFeed || await this.loadTrackerFeedBadge();
     if (!feed) {
-      if (statusPill) statusPill.textContent = 'Tracker Feed Unavailable';
+      feedList.innerHTML = `<div class="py-6 text-center text-slate-400 text-xs">SamaTracker feed currently unavailable.</div>`;
       return;
     }
 
-    if (statusPill) {
-      statusPill.textContent = feed.pending_sync_count > 0
-        ? `${feed.synced_slots_count} Synced • ${feed.pending_sync_count} Pending`
-        : `${feed.synced_slots_count} Slots Synced (Up to Date)`;
-    }
+    const selectedMember = document.getElementById('tracker-feed-member-filter')?.value || 'all';
+    const selectedChannel = document.getElementById('tracker-feed-channel-filter')?.value || 'all';
+
+    const filteredItems = (feed.feed || []).filter(item => {
+      if (selectedMember !== 'all' && item.employee_name !== selectedMember) return false;
+      if (selectedChannel !== 'all' && item.channel !== selectedChannel) return false;
+      return true;
+    });
 
     const t = feed.totals || {};
     summaryGrid.innerHTML = `
@@ -1682,9 +1714,9 @@ const App = {
       </div>
     `;
 
-    const items = (feed.feed || []).slice(0, 25);
+    const items = filteredItems.slice(0, 30);
     if (items.length === 0) {
-      feedList.innerHTML = `<div class="py-8 text-center text-slate-400 text-xs">No SamaTracker outreach entries found since ${feed.since_date}.</div>`;
+      feedList.innerHTML = `<div class="py-8 text-center text-slate-400 text-xs">No SamaTracker outreach entries match the current filter.</div>`;
       return;
     }
 
@@ -1698,9 +1730,10 @@ const App = {
           </div>
           <div class="flex items-center space-x-2">
             <span class="text-[10px] text-slate-400">${item.work_date} (${item.time_range})</span>
-            ${item.is_synced
-              ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Synced (${item.extracted_count})</span>`
-              : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">Pending Sync</span>`}
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold">
+              <span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>
+              From SamaTracker${item.extracted_count > 0 ? ` · ${item.extracted_count} ${item.extracted_count === 1 ? 'Partner' : 'Partners'}` : ''}
+            </span>
           </div>
         </div>
         <p class="text-[11px] text-slate-600 whitespace-pre-line line-clamp-3">${item.task_description || ''}</p>
