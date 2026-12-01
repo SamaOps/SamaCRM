@@ -3184,7 +3184,9 @@ const App = {
       subj.includes('unable to record') ||
       subj.includes('spreadsheet shared with you') ||
       subj.includes('dashboard walk through') ||
-      subj.includes('weekly kickoff')
+      subj.includes('weekly kickoff') ||
+      subj.includes('temporary password') ||
+      subj.includes('password reset')
     ) {
       return true;
     }
@@ -3314,8 +3316,7 @@ const App = {
     const dirLabel = !isTeam ? 'Prospect Reply' : (em.status === 'sent' ? 'Team Email' : 'Logged Outbound');
     const toText = Array.isArray(em.to_emails) ? em.to_emails.join(', ') : (em.to_emails || '');
     const senderDisplay = em.from_name || (em.from_email || '').split('@')[0] || 'Unknown';
-    const senderInitials = this.getInitials(senderDisplay);
-    const avatarColors = this.getAvatarColor(senderDisplay);
+    const senderAvatarHtml = this.getOwnerAvatarHtml({ name: senderDisplay }, 'w-8 h-8 text-[11px]');
 
     const parsed = this.parseFormattedEmailBody(em.body_text || em.snippet || '');
     const mainHtml = this._formatProseHtml(parsed.latestBody || em.snippet || '');
@@ -3326,7 +3327,7 @@ const App = {
       <div class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden hover:border-teal-300 transition">
         <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
           <div class="flex items-center space-x-3 min-w-0">
-            <span class="w-8 h-8 rounded-full ${avatarColors} font-bold text-[11px] flex items-center justify-center shrink-0 border shadow-2xs">${senderInitials}</span>
+            ${senderAvatarHtml}
             <div class="min-w-0">
               <div class="flex items-center space-x-2 flex-wrap">
                 <span class="font-bold text-slate-900 text-xs truncate">${this._escapeHtml(senderDisplay)}</span>
