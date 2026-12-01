@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from ..database import get_db
 from ..services.gemini_service import gemini_service
+from ..services.tracker_sync_service import sync_from_tracker, get_tracker_feed_data
 
 router = APIRouter(prefix="/api/integrations", tags=["Integrations & Tracker Sync"])
 
@@ -20,9 +21,36 @@ class ConversationIngestRequest(BaseModel):
     deal_id: Optional[str] = None
     channel: Optional[str] = "Meeting"
 
-class TrackerManualSyncRequest(BaseModel):
-    days: Optional[int] = 7
-    auto_apply: Optional[bool] = False
+class TrackerSyncRequest(BaseModel):
+    since_date: Optional[str] = None
+    max_slots: Optional[int] = 10
+    force_resync: Optional[bool] = False
+
+@router.get("/tracker-feed")
+def tracker_feed(since_date: Optional[str] = None):
+    """
+    Live SamaTracker outreach metrics and chronological conversation feed from since_date (default 2026-11-24).
+    """
+    try:
+        return get_tracker_feed_data(since_date=since_date)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read SamaTracker feed: {str(e)}")
+
+@router.post("/tracker-sync")
+def trigger_tracker_sync(payload: Optional[TrackerSyncRequest] = None):
+    """
+    Dynamically syncs new or updated SamaTracker outreach slots into Sama CRM
+    (Partner Organizations, Contacts, Initiatives, Touchpoints, and Tasks).
+    """
+    req = payload or TrackerSyncRequest()
+    try:
+        return sync_from_tracker(
+            since_date=req.since_date,
+            max_slots=req.max_slots or 10,
+            force_resync=bool(req.force_resync),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SamaTracker sync failed: {str(e)}")
 
 @router.post("/ai-conversation-ingest")
 def ingest_conversation_context(payload: ConversationIngestRequest):
@@ -147,7 +175,8 @@ def ingest_conversation_context(payload: ConversationIngestRequest):
 
         # Update contact outreach touches and last_contacted
         if contact_id:
-            conn.execute("UPDATE contacts SET outreach_touches = COALESCE(outreach_touches, 0) + 1, last_contacted = CURRENT_DATE WHERE id = ?", (contact_id,))
+            from datetime import date as _date
+            conn.execute("UPDATE contacts SET outreach_touches = COALESCE(outreach_touches, 0) + 1, last_contacted = ? WHERE id = ?", (_date.today().isoformat(), contact_id))
 
         # 5. Create follow-up task if action item found
         next_action = extracted.get("next_action")
@@ -172,59 +201,12 @@ def ingest_conversation_context(payload: ConversationIngestRequest):
         }
 
 @router.get("/tracker-candidates")
-def get_tracker_candidates(days: int = 7):
+def get_tracker_candidates(since_date: Optional[str] = None):
     """
-    Scans the local SamaTracker database (sama_tracker.db) for recent slot entries
-    that mention outreach, partnerships, calls, or donors to feed into CRM.
+    Returns live outreach candidates from SamaTracker Postgres DB (from since_date / Nov 24 onwards).
     """
-    tracker_paths = [
-        Path("/Users/sama/Desktop/Tracker/sama_tracker.db"),
-        Path(__file__).resolve().parent.parent.parent.parent / "sama_tracker.db"
-    ]
-    tracker_file = None
-    for p in tracker_paths:
-        if p.exists():
-            tracker_file = p
-            break
-
-    if not tracker_file:
-        return {"candidates": [], "message": "No local sama_tracker.db found"}
-
     try:
-        t_conn = sqlite3.connect(tracker_file)
-        t_conn.row_factory = sqlite3.Row
-        c = t_conn.cursor()
-
-        # Fetch recent slot entries
-        query = """
-            SELECT s.id, s.work_date, s.slot_number, s.start_time, s.end_time, s.description,
-                   u.name as employee_name, u.email as employee_email,
-                   p.name as project_name
-            FROM slot_entries s
-            JOIN users u ON s.user_id = u.id
-            LEFT JOIN projects p ON s.project_id = p.id
-            ORDER BY s.work_date DESC, s.slot_number DESC
-            LIMIT 50
-        """
-        rows = c.execute(query).fetchall()
-        t_conn.close()
-
-        keywords = ["outreach", "call", "met", "meeting", "partner", "csr", "donation", "grant", "foundation", "sponsor", "mou", "laptop", "dialogue", "proposal", "lead", "champion"]
-        candidates = []
-        for r in rows:
-            desc = r["description"] or ""
-            desc_lower = desc.lower()
-            if any(k in desc_lower for k in keywords):
-                candidates.append({
-                    "id": r["id"],
-                    "work_date": r["work_date"],
-                    "slot_time": f"{r['start_time']} - {r['end_time']}",
-                    "description": desc,
-                    "employee_name": r["employee_name"],
-                    "employee_email": r["employee_email"],
-                    "project_name": r["project_name"] or "Outreach"
-                })
-
-        return {"candidates": candidates, "total": len(candidates)}
+        feed = get_tracker_feed_data(since_date=since_date)
+        return {"candidates": feed.get("feed", []), "total": len(feed.get("feed", []))}
     except Exception as e:
         return {"candidates": [], "error": str(e)}

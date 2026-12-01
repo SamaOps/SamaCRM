@@ -154,6 +154,19 @@ CREATE TABLE IF NOT EXISTS audit_log (
     at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS tracker_sync_log (
+    slot_entry_id INTEGER PRIMARY KEY,
+    work_date TEXT NOT NULL,
+    user_email TEXT,
+    slot_updated_at TEXT,
+    extracted_count INTEGER DEFAULT 0,
+    sync_status TEXT DEFAULT 'synced',
+    raw_summary TEXT,
+    synced_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE touchpoints ADD COLUMN IF NOT EXISTS tracker_slot_id INTEGER;
+
 -- ========================================================
 -- 2. Seed Real Sama Team & Outreach Pipelines (Fresh Start)
 -- ========================================================

@@ -139,6 +139,25 @@ def init_db():
                 conn.execute("ALTER TABLE deals ADD COLUMN IF NOT EXISTS donation_type TEXT DEFAULT 'CSR Funds';")
             except Exception:
                 pass
+            try:
+                conn.execute("ALTER TABLE touchpoints ADD COLUMN IF NOT EXISTS tracker_slot_id INTEGER;")
+            except Exception:
+                pass
+            try:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS tracker_sync_log (
+                        slot_entry_id INTEGER PRIMARY KEY,
+                        work_date TEXT NOT NULL,
+                        user_email TEXT,
+                        slot_updated_at TEXT,
+                        extracted_count INTEGER DEFAULT 0,
+                        sync_status TEXT DEFAULT 'synced',
+                        raw_summary TEXT,
+                        synced_at TIMESTAMPTZ DEFAULT NOW()
+                    );
+                """)
+            except Exception:
+                pass
         return
 
     Path(settings.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -307,11 +326,26 @@ def init_db():
             user_id TEXT,
             at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        CREATE TABLE IF NOT EXISTS tracker_sync_log (
+            slot_entry_id INTEGER PRIMARY KEY,
+            work_date TEXT NOT NULL,
+            user_email TEXT,
+            slot_updated_at TEXT,
+            extracted_count INTEGER DEFAULT 0,
+            sync_status TEXT DEFAULT 'synced',
+            raw_summary TEXT,
+            synced_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
         """)
 
-        # Migration: ensure donation_type column exists
+        # Migrations
         try:
             conn.execute("ALTER TABLE deals ADD COLUMN donation_type TEXT DEFAULT 'CSR Funds'")
+        except Exception:
+            pass
+        try:
+            conn.execute("ALTER TABLE touchpoints ADD COLUMN tracker_slot_id INTEGER")
         except Exception:
             pass
 

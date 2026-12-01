@@ -92,9 +92,15 @@
 
       <!-- Right Actions -->
       <div class="flex items-center space-x-2 relative">
+        <button onclick="App.syncFromTracker(true)" id="btn-sync-tracker" class="h-8 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg flex items-center space-x-1.5 text-xs font-semibold border border-emerald-200 transition shadow-2xs" title="Sync ongoing conversations from SamaTracker">
+          <svg id="sync-tracker-icon" class="w-3.5 h-3.5 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
+          <span class="hidden md:inline">Sync Tracker</span>
+          <span id="tracker-pending-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-700 text-white">0</span>
+        </button>
+
         <button onclick="App.openTrackerSyncModal()" class="h-8 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg flex items-center space-x-1.5 text-xs font-semibold border border-slate-200 transition shadow-2xs">
-          <svg class="w-3.5 h-3.5 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
-          <span class="hidden sm:inline">Feed Tracker Context</span>
+          <svg class="w-3.5 h-3.5 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span class="hidden sm:inline">Feed Context</span>
         </button>
 
         <button onclick="App.openAddDealModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
@@ -306,6 +312,14 @@
                 <option value="Pro Bono / In-Kind Support">In-Kind Support</option>
               </select>
 
+              <!-- Sort Control -->
+              <select id="sort-deals" onchange="App.filterDeals()" class="h-8 bg-white border border-slate-200 rounded-lg text-xs px-2.5 text-slate-700 font-medium focus:outline-none focus:border-teal-500 shrink-0">
+                <option value="date_asc">Sort: Target Date</option>
+                <option value="donation_type">Sort: Donation Type</option>
+                <option value="company_asc">Sort: Partner Name (A-Z)</option>
+                <option value="stage_order">Sort: Stage Order</option>
+              </select>
+
               <!-- Overdue Only Toggle Button -->
               <button id="filter-overdue-btn" type="button" onclick="App.toggleOverdueFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
                 <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
@@ -327,9 +341,10 @@
                 <tr>
                   <th class="py-2.5 px-3">Outreach Initiative</th>
                   <th class="py-2.5 px-3">Partner Organization & Contact</th>
+                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('donation_type')">Contribution Type ↕</th>
                   <th class="py-2.5 px-3">Stage</th>
                   <th class="py-2.5 px-3">Program Focus</th>
-                  <th class="py-2.5 px-3">Follow-up Date</th>
+                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('date_asc')">Follow-up Date ↕</th>
                   <th class="py-2.5 px-3">Owner</th>
                   <th class="py-2.5 px-3 text-right">Action</th>
                 </tr>
@@ -512,11 +527,14 @@
             </div>
 
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-emerald-600">
-              <div class="text-xs text-slate-500 font-medium">Partnerships Secured</div>
+              <div class="text-xs text-slate-500 font-medium">Partners Onboarded</div>
               <div id="bigin-kpi-won" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
               <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
+                <span class="text-emerald-700 font-semibold" id="bigin-kpi-won-steps">0 First • 0 Recurring</span>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-0.5 flex items-center space-x-1">
                 <span class="text-emerald-700 font-semibold" id="bigin-kpi-success-sub">0%</span>
-                <span>success conversion</span>
+                <span>conversion rate</span>
               </div>
             </div>
 
@@ -580,17 +598,28 @@
             </div>
           </div>
 
-          <!-- Channel Engagement & Lead Source Matrix -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Channel Engagement, Donation Types & Lead Source Matrix -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <!-- Channel Distribution -->
             <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
-                  <h2 class="font-bold text-sm text-slate-900">Communication Touchpoints by Channel</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Distribution of all logged outreach interactions</p>
+                  <h2 class="font-bold text-sm text-slate-900">Touchpoints by Channel</h2>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Logged outreach interactions</p>
                 </div>
               </div>
               <div id="bigin-channels-container" class="space-y-3"></div>
+            </div>
+
+            <!-- Contribution / Donation Types -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
+              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                <div>
+                  <h2 class="font-bold text-sm text-slate-900">By Contribution Type</h2>
+                  <p class="text-[11px] text-slate-400 mt-0.5">CSR Funds, Laptops & Hardware, Both</p>
+                </div>
+              </div>
+              <div id="bigin-donation-types-container" class="space-y-3"></div>
             </div>
 
             <!-- Lead Source / Inflow -->
@@ -598,11 +627,32 @@
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
                   <h2 class="font-bold text-sm text-slate-900">Stakeholder Lead Sources</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Origins of key partner contacts and referrals</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Origins of partner contacts</p>
                 </div>
               </div>
               <div id="bigin-sources-container" class="space-y-3"></div>
             </div>
+          </div>
+
+          <!-- Live SamaTracker Outreach Feed (Since Nov 24) -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
+              <div>
+                <div class="flex items-center space-x-2">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <h2 class="font-bold text-sm text-slate-900">Live SamaTracker Outreach Feed (Since Nov 24)</h2>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">Real-time outreach metrics and ongoing conversations synced dynamically from SamaTracker</p>
+              </div>
+              <div class="flex items-center space-x-2">
+                <span id="tracker-feed-status-pill" class="text-[11px] font-semibold px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg">Connecting...</span>
+                <button type="button" onclick="App.syncFromTracker(true)" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold shadow-xs transition">
+                  Sync Now
+                </button>
+              </div>
+            </div>
+            <div id="tracker-feed-summary-grid" class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-4"></div>
+            <div id="tracker-feed-list" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
           </div>
 
           <!-- Bigin Tabular Pipeline Report (Detailed Records) -->
@@ -621,6 +671,7 @@
                     <th class="py-2.5 px-3">Initiative Name</th>
                     <th class="py-2.5 px-3">Organization</th>
                     <th class="py-2.5 px-3">Primary Contact</th>
+                    <th class="py-2.5 px-3">Contribution Type</th>
                     <th class="py-2.5 px-3">Pipeline</th>
                     <th class="py-2.5 px-3">Current Stage</th>
                     <th class="py-2.5 px-3">Owner</th>
@@ -1278,7 +1329,7 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
   <div id="modal-cmdk" class="hidden fixed inset-0 z-50 flex items-start justify-center pt-20 p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden text-xs">
       <div class="p-3 border-b flex items-center space-x-2">
-        <input id="cmdk-input" type="text" oninput="App.onCmdKInput(this.value)" placeholder="Search deals, contacts, companies..." class="w-full text-sm focus:outline-none" />
+        <input id="cmdk-input" type="text" oninput="App.onCmdKInput(this.value)" placeholder="Search initiatives, contacts, partner organizations..." class="w-full text-sm focus:outline-none" />
         <kbd class="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">ESC</kbd>
       </div>
       <div id="cmdk-results" class="max-h-80 overflow-y-auto p-2"></div>

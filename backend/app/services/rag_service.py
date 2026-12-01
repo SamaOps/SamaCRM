@@ -1,5 +1,7 @@
 import json
 import re
+import uuid
+from datetime import date, timedelta
 from typing import Dict, Any, List
 from ..database import get_db
 from .gemini_service import gemini_service
@@ -7,16 +9,16 @@ from .gemini_service import gemini_service
 class RAGService:
     def retrieve_context(self, query: str, context_record_id: str = None) -> Dict[str, Any]:
         with get_db() as conn:
-            # Look up recent or matching deals
+            # Look up recent or matching outreach initiatives
             deals = conn.execute("""
-                SELECT d.id, d.title, d.amount, d.currency, d.probability, d.closing_date,
+                SELECT d.id, d.title, d.donation_type, d.amount, d.currency, d.probability, d.closing_date,
                        s.name as stage_name, s.stage_type, c.name as company_name,
                        ct.first_name || ' ' || ct.last_name as contact_name
                 FROM deals d
                 LEFT JOIN stages s ON d.stage_id = s.id
                 LEFT JOIN companies c ON d.company_id = c.id
                 LEFT JOIN contacts ct ON d.contact_id = ct.id
-                ORDER BY d.created_at DESC LIMIT 15
+                ORDER BY d.created_at DESC LIMIT 25
             """).fetchall()
 
             # Look up recent touches
@@ -58,10 +60,12 @@ class RAGService:
         crm_data = self.retrieve_context(query, context_record_id)
         
         system_instruction = (
-            "You are Sama CRM's AI Copilot powered by Google Gemini 3.8 Flash. "
-            "You have real-time RAG access to our outreach pipeline, deals, contacts, touchpoints, and follow-ups. "
-            "Respond concisely, professionally, and insightfully with specific numbers, company names, and dates from the context. "
-            "If the user instructs you to perform a CRM action (such as creating a task, moving a deal stage, or logging an outreach note), "
+            "You are Sama CRM's AI Copilot for an NGO / Social Impact partnerships team. "
+            "You have real-time RAG access to our CSR outreach, NGO implementation partners, grant fellowships, "
+            "contribution types (CSR Funds, Laptops & Hardware Devices, Both), ongoing conversation touchpoints synced from SamaTracker, and follow-up tasks. "
+            "Use NGO-focused language (initiatives, partner organizations, donations/contributions, onboarded partners). "
+            "Respond concisely, professionally, and insightfully with specific numbers, partner names, and dates from the context. "
+            "If the user instructs you to perform a CRM action (such as creating a task, moving an initiative stage, or logging a touchpoint), "
             "include a JSON action payload at the very end of your response in this exact format:\n"
             "```action\n"
             "{\"action\": \"create_task\", \"params\": {\"subject\": \"...\", \"due_at\": \"YYYY-MM-DD\", \"priority\": \"High\"}}\n"
@@ -71,7 +75,7 @@ class RAGService:
 
         prompt = f"""
 === LIVE CRM GROUNDING CONTEXT ===
-{json.dumps(crm_data, indent=2)}
+{json.dumps(crm_data, indent=2, default=str)}
 
 === USER INQUIRY / COMMAND ===
 {query}
@@ -102,11 +106,12 @@ class RAGService:
 
         with get_db() as conn:
             if action == "create_task":
-                task_id = f"tsk_{conn.execute('SELECT COUNT(*) as c FROM tasks').fetchone()['c'] + 1}"
+                task_id = f"tsk_{uuid.uuid4().hex[:8]}"
+                default_due = (date.today() + timedelta(days=2)).isoformat()
                 conn.execute("""
                     INSERT INTO tasks (id, subject, due_at, priority, status, owner_id)
                     VALUES (?, ?, ?, ?, 'Pending', ?)
-                """, (task_id, params.get("subject", "AI Generated Task"), params.get("due_at", "2026-11-30"), params.get("priority", "Medium"), user_id))
+                """, (task_id, params.get("subject", "AI Generated Task"), params.get("due_at", default_due), params.get("priority", "Medium"), user_id))
                 return {"status": "success", "action": "create_task", "task_id": task_id, "subject": params.get("subject")}
 
             elif action == "update_stage":
@@ -114,7 +119,7 @@ class RAGService:
                 return {"status": "success", "action": "update_stage", "deal_id": params.get("deal_id")}
 
             elif action == "log_touchpoint":
-                tp_id = f"tp_{conn.execute('SELECT COUNT(*) as c FROM touchpoints').fetchone()['c'] + 1}"
+                tp_id = f"tp_{uuid.uuid4().hex[:8]}"
                 conn.execute("""
                     INSERT INTO touchpoints (id, contact_id, deal_id, channel, direction, outcome, note, user_id)
                     VALUES (?, ?, ?, ?, 'Sent', ?, ?, ?)

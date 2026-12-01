@@ -136,6 +136,20 @@ const API = {
     return this.req(`/reports/bigin-summary?pipeline_id=${pipelineId}`);
   },
 
+  // SamaTracker Integration
+  getTrackerFeed(sinceDate = '') {
+    return this.req(`/integrations/tracker-feed${sinceDate ? `?since_date=${encodeURIComponent(sinceDate)}` : ''}`);
+  },
+  syncFromTracker(maxSlots = 12, sinceDate = '') {
+    return this.req('/integrations/tracker-sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        max_slots: maxSlots,
+        since_date: sinceDate || null
+      })
+    });
+  },
+
   // AI Copilot (Gemini 3.8 Flash)
   aiChat(query, contextRecordId = null, userId = 'u1') {
     return this.req('/ai/chat', {

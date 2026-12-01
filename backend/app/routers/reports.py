@@ -80,6 +80,8 @@ def get_bigin_reports(pipeline_id: str = "corporate"):
         total_deals = conn.execute("SELECT COUNT(*) as c FROM deals").fetchone()["c"]
         active_deals = conn.execute("SELECT COUNT(*) as c FROM deals d JOIN stages s ON d.stage_id = s.id WHERE s.stage_type = 'open'").fetchone()["c"]
         won_deals = conn.execute("SELECT COUNT(*) as c FROM deals d JOIN stages s ON d.stage_id = s.id WHERE s.stage_type = 'won'").fetchone()["c"]
+        first_won_deals = conn.execute("SELECT COUNT(*) as c FROM deals d JOIN stages s ON d.stage_id = s.id WHERE s.stage_type = 'won' AND s.stage_order = 5").fetchone()["c"]
+        recurring_won_deals = conn.execute("SELECT COUNT(*) as c FROM deals d JOIN stages s ON d.stage_id = s.id WHERE s.stage_type = 'won' AND s.stage_order >= 6").fetchone()["c"]
         lost_deals = conn.execute("SELECT COUNT(*) as c FROM deals d JOIN stages s ON d.stage_id = s.id WHERE s.stage_type = 'lost'").fetchone()["c"]
 
         total_contacts = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
@@ -160,10 +162,19 @@ def get_bigin_reports(pipeline_id: str = "corporate"):
             ORDER BY count DESC
         """).fetchall()
 
+        # 5b. Contribution / Donation Type Distribution
+        donation_types = conn.execute("""
+            SELECT COALESCE(donation_type, 'CSR Funds') as donation_type, COUNT(*) as count
+            FROM deals
+            GROUP BY COALESCE(donation_type, 'CSR Funds')
+            ORDER BY count DESC
+        """).fetchall()
+
         # 6. Detailed Deals List for tabular report
         deal_rows = conn.execute("""
             SELECT d.id, d.title, d.pipeline_id, p.name as pipeline_name,
                    s.name as stage_name, s.color as stage_color, s.stage_type,
+                   COALESCE(d.donation_type, 'CSR Funds') as donation_type,
                    c.name as company_name,
                    ct.first_name, ct.last_name,
                    u.name as owner_name,
@@ -183,6 +194,8 @@ def get_bigin_reports(pipeline_id: str = "corporate"):
                 "total_initiatives": total_deals,
                 "active_initiatives": active_deals,
                 "secured_partnerships": won_deals,
+                "first_donation_partners": first_won_deals,
+                "recurring_donation_partners": recurring_won_deals,
                 "lost_or_paused": lost_deals,
                 "partnership_success_rate": conversion_rate,
                 "total_contacts": total_contacts,
@@ -194,5 +207,6 @@ def get_bigin_reports(pipeline_id: str = "corporate"):
             "team_breakdown": team_breakdown,
             "channels": [dict(c) for c in channels],
             "sources": [dict(s) for s in sources],
+            "donation_types": [dict(dt) for dt in donation_types],
             "deals": [dict(d) for d in deal_rows]
         }

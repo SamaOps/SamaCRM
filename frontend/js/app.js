@@ -15,7 +15,10 @@ const App = {
   viewMode: 'board',
   filterOwner: 'all',
   filterDonationType: 'all',
+  sortDealsBy: 'date_asc',
   filterOverdue: false,
+  trackerFeed: null,
+  isSyncingTracker: false,
   activeRecordId: null,
   activeRecordTab: 'timeline',
   draggedDealId: null,
@@ -45,6 +48,7 @@ const App = {
     if (this.currentUser) {
       this.showApp();
       await this.refreshData();
+      this.autoSyncTrackerIfNeeded();
     } else {
       this.showLoginGate();
     }
@@ -141,6 +145,7 @@ const App = {
       this.renderProducts();
       this.renderActivities();
       this.renderReports();
+      this.loadTrackerFeedBadge();
     } catch (e) {
       console.error('Failed to load CRM data from backend:', e);
       this.showToast('Could not connect to backend server. Make sure run.py is active.', null, true);
@@ -358,7 +363,7 @@ const App = {
   },
 
   renderNotifications() {
-    const today = '2026-11-27';
+    const today = new Date().toISOString().slice(0, 10);
     const overdue = this.tasks.filter(t => t.due_at < today && t.status !== 'Completed');
     const badge = document.getElementById('notif-badge');
     if (badge) badge.classList.toggle('hidden', overdue.length === 0);
@@ -474,7 +479,15 @@ const App = {
   async filterDeals() {
     this.filterOwner = document.getElementById('filter-owner')?.value || 'all';
     this.filterDonationType = document.getElementById('filter-donation-type')?.value || 'all';
+    this.sortDealsBy = document.getElementById('sort-deals')?.value || this.sortDealsBy || 'date_asc';
     this.deals = await API.getDeals(this.activePipelineId, this.filterOwner);
+    this.renderBoard();
+  },
+
+  toggleListSort(col) {
+    this.sortDealsBy = col;
+    const sel = document.getElementById('sort-deals');
+    if (sel) sel.value = col;
     this.renderBoard();
   },
 
@@ -499,7 +512,7 @@ const App = {
     this.renderUser();
     this.renderBoard();
     this.renderHome();
-    const label = scope === 'my' ? 'My Deals (Scoped)' : 'All Deals (Team)';
+    const label = scope === 'my' ? 'My Initiatives (Scoped)' : 'All Initiatives (Team)';
     this.showToast(`Viewing: ${label}`);
   },
 
@@ -515,9 +528,23 @@ const App = {
     }
   },
 
+  getDonationBadgeHtml(donationType) {
+    const dt = donationType || 'CSR Funds';
+    if (dt.includes('Laptop') || dt.includes('Hardware')) {
+      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">Laptops</span>`;
+    } else if (dt.includes('Both')) {
+      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap">Funds + Tech</span>`;
+    } else if (dt.includes('Volunteering')) {
+      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">Volunteering</span>`;
+    } else if (dt.includes('In-Kind')) {
+      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">In-Kind</span>`;
+    }
+    return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">CSR Funds</span>`;
+  },
+
   getFilteredDeals() {
     const today = new Date().toISOString().slice(0, 10);
-    return this.deals.filter(d => {
+    const filtered = this.deals.filter(d => {
       if (this.filterOverdue && d.closing_date >= today) return false;
       if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
       if (this.filterDonationType && this.filterDonationType !== 'all') {
@@ -525,6 +552,26 @@ const App = {
         if (dt !== this.filterDonationType) return false;
       }
       return true;
+    });
+
+    const sortKey = this.sortDealsBy || 'date_asc';
+    return filtered.slice().sort((a, b) => {
+      if (sortKey === 'donation_type') {
+        const dtA = (a.donation_type || 'CSR Funds').toLowerCase();
+        const dtB = (b.donation_type || 'CSR Funds').toLowerCase();
+        return dtA.localeCompare(dtB) || (a.title || '').localeCompare(b.title || '');
+      }
+      if (sortKey === 'company_asc') {
+        const cA = (this.getCompany(a.company_id).name || '').toLowerCase();
+        const cB = (this.getCompany(b.company_id).name || '').toLowerCase();
+        return cA.localeCompare(cB);
+      }
+      if (sortKey === 'stage_order') {
+        const sA = this.getStage(a.stage_id).stage_order || 0;
+        const sB = this.getStage(b.stage_id).stage_order || 0;
+        return sA - sB;
+      }
+      return (a.closing_date || '').localeCompare(b.closing_date || '');
     });
   },
 
@@ -550,11 +597,12 @@ const App = {
     if (isMaster) {
       stages = [
         { id: 'master_1', name: '1. Identified / Prospect', color: '#64748b', stage_type: 'open', match_orders: [1] },
-        { id: 'master_2', name: '2. Pitch / Initial Outreach', color: '#0ea5e9', stage_type: 'open', match_orders: [2] },
-        { id: 'master_3', name: '3. Alignment & Synergy Calls', color: '#8b5cf6', stage_type: 'open', match_orders: [3, 4] },
-        { id: 'master_4', name: '4. Due Diligence / MoU / RFP', color: '#ec4899', stage_type: 'open', match_orders: [5] },
-        { id: 'master_5', name: '5. Partner Secured / Awarded', color: '#10b981', stage_type: 'won', match_orders: [6] },
-        { id: 'master_6', name: '6. Dropped / Inactive', color: '#ef4444', stage_type: 'lost', match_orders: [7] },
+        { id: 'master_2', name: '2. Initial Outreach / Pitch', color: '#0ea5e9', stage_type: 'open', match_orders: [2] },
+        { id: 'master_3', name: '3. Alignment & Synergy Calls', color: '#8b5cf6', stage_type: 'open', match_orders: [3] },
+        { id: 'master_4', name: '4. Proposal / MoU / Due Diligence', color: '#f59e0b', stage_type: 'open', match_orders: [4] },
+        { id: 'master_5', name: '5. First Donation / Onboarded', color: '#10b981', stage_type: 'won', match_orders: [5] },
+        { id: 'master_6', name: '6. Multiple / Recurring Contributions', color: '#059669', stage_type: 'won', match_orders: [6] },
+        { id: 'master_7', name: '7. Outreach Paused / Inactive', color: '#ef4444', stage_type: 'lost', match_orders: [7] },
       ];
     } else {
       stages = this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a,b) => a.stage_order - b.stage_order);
@@ -600,7 +648,8 @@ const App = {
               const company = this.getCompany(d.company_id);
               const contact = this.getContact(d.contact_id);
               const owner = this.getUser(d.owner_id);
-              const isOverdue = d.closing_date < '2026-11-27' && stage.stage_type === 'open';
+              const todayStr = new Date().toISOString().slice(0, 10);
+              const isOverdue = d.closing_date < todayStr && stage.stage_type === 'open';
 
               let pipeBadge = '';
               if (d.pipeline_id === 'corporate') {
@@ -688,6 +737,7 @@ const App = {
         const owner = this.getUser(d.owner_id);
 
         let pipeLabel = d.pipeline_id === 'corporate' ? 'Corporate' : (d.pipeline_id === 'ngo' ? 'NGO Partner' : 'Grants');
+        const donationBadge = this.getDonationBadgeHtml(d.donation_type);
 
         return `
           <tr class="hover:bg-slate-50 transition">
@@ -696,6 +746,7 @@ const App = {
               <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
             </td>
             <td class="py-2.5 px-3 text-slate-600">${comp.name} • ${this.formatContactName(ct)}</td>
+            <td class="py-2.5 px-3">${donationBadge}</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
             <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
@@ -728,9 +779,10 @@ const App = {
         'master_1': 1,
         'master_2': 2,
         'master_3': 3,
-        'master_4': 5,
-        'master_5': 6,
-        'master_6': 7,
+        'master_4': 4,
+        'master_5': 5,
+        'master_6': 6,
+        'master_7': 7,
       };
       const desiredOrder = orderMap[targetStageId] || 1;
       const matchedStage = this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_order === desiredOrder);
@@ -749,7 +801,7 @@ const App = {
 
     if (targetStage.stage_type === 'won') {
       this.pendingWonDealId = deal.id;
-      this.openWonModal(deal);
+      this.openWonModal(deal, targetStage);
       this.draggedDealId = null;
       return;
     }
@@ -770,11 +822,15 @@ const App = {
     this.draggedDealId = null;
   },
 
-  openWonModal(deal) {
+  openWonModal(deal, targetStage = null) {
     const titleEl = document.getElementById('won-deal-title');
     if (titleEl) titleEl.textContent = deal.title;
     const dateInput = document.getElementById('won-date-input');
     if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+    const milestoneSelect = document.getElementById('won-milestone-select');
+    if (milestoneSelect) {
+      milestoneSelect.value = (targetStage && targetStage.stage_order >= 6) ? 'recurring' : 'first';
+    }
     document.getElementById('modal-won')?.classList.remove('hidden');
   },
   closeWonModal() {
@@ -877,7 +933,7 @@ const App = {
     if (st.stage_type === 'won') {
       const deal = this.deals.find(d => d.id === dealId);
       this.pendingWonDealId = dealId;
-      this.openWonModal(deal);
+      this.openWonModal(deal, st);
       return;
     }
     if (st.stage_type === 'lost') {
@@ -1337,6 +1393,10 @@ const App = {
 
       const wonEl = document.getElementById('bigin-kpi-won');
       if (wonEl) wonEl.textContent = data.kpis.secured_partnerships;
+      const wonStepsEl = document.getElementById('bigin-kpi-won-steps');
+      if (wonStepsEl) {
+        wonStepsEl.textContent = `${data.kpis.first_donation_partners || 0} First Donation • ${data.kpis.recurring_donation_partners || 0} Recurring`;
+      }
       const sucSub = document.getElementById('bigin-kpi-success-sub');
       if (sucSub) sucSub.textContent = `${data.kpis.partnership_success_rate}%`;
 
@@ -1422,6 +1482,31 @@ const App = {
         }
       }
 
+      // 5b. Contribution / Donation Types Distribution
+      const dtContainer = document.getElementById('bigin-donation-types-container');
+      if (dtContainer) {
+        const dTypes = data.donation_types || [];
+        const totalDt = dTypes.reduce((acc, d) => acc + d.count, 0) || 1;
+        if (dTypes.length === 0) {
+          dtContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No initiatives categorized yet.</div>`;
+        } else {
+          dtContainer.innerHTML = dTypes.map(d => {
+            const pct = Math.round((d.count / totalDt) * 100);
+            return `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-slate-700">${d.donation_type || 'CSR Funds'}</span>
+                  <span class="font-bold text-slate-900">${d.count} (${pct}%)</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                  <div class="h-2 rounded-full bg-indigo-600 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
       // 6. Lead Sources Distribution
       const srcContainer = document.getElementById('bigin-sources-container');
       if (srcContainer) {
@@ -1453,7 +1538,7 @@ const App = {
 
       if (dealsTbody) {
         if (data.deals.length === 0) {
-          dealsTbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400">No initiatives found in CRM.</td></tr>`;
+          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No initiatives found in CRM.</td></tr>`;
         } else {
           dealsTbody.innerHTML = data.deals.map(d => `
             <tr class="hover:bg-slate-50 transition">
@@ -1464,6 +1549,7 @@ const App = {
               </td>
               <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
               <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
+              <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d.donation_type)}</td>
               <td class="py-2.5 px-3">
                 <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
               </td>
@@ -1478,9 +1564,156 @@ const App = {
           `).join('');
         }
       }
+
+      this.renderTrackerFeedSection();
     } catch (e) {
       console.error('Error rendering Zoho Bigin reports:', e);
     }
+  },
+
+  async loadTrackerFeedBadge() {
+    try {
+      const feed = await API.getTrackerFeed();
+      this.trackerFeed = feed;
+      const badge = document.getElementById('tracker-pending-badge');
+      if (badge) {
+        if (feed.pending_sync_count > 0) {
+          badge.textContent = feed.pending_sync_count;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+      if (this.currentModule === 'reports') {
+        this.renderTrackerFeedSection();
+      }
+      return feed;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  async autoSyncTrackerIfNeeded() {
+    if (this.isSyncingTracker) return;
+    const feed = await this.loadTrackerFeedBadge();
+    if (feed && feed.pending_sync_count > 0) {
+      await this.syncFromTracker(false);
+    }
+  },
+
+  async syncFromTracker(showFeedback = true) {
+    if (this.isSyncingTracker) return;
+    this.isSyncingTracker = true;
+    const icon = document.getElementById('sync-tracker-icon');
+    if (icon) icon.classList.add('animate-spin');
+
+    try {
+      let totalSyncedConvs = 0;
+      let totalProcessed = 0;
+      for (let i = 0; i < 6; i++) {
+        const res = await API.syncFromTracker(10);
+        totalSyncedConvs += (res.conversations_synced || 0);
+        totalProcessed += (res.processed_slots || 0);
+        if (!res.remaining_slots || res.remaining_slots === 0 || res.processed_slots === 0) {
+          break;
+        }
+      }
+      await this.refreshData();
+      if (showFeedback) {
+        if (totalProcessed > 0) {
+          this.showToast(`Synced ${totalProcessed} SamaTracker slots (${totalSyncedConvs} partner conversations updated)`);
+        } else {
+          this.showToast('SamaTracker is already 100% up to date!');
+        }
+      }
+    } catch (e) {
+      if (showFeedback) {
+        this.showToast(`Tracker sync error: ${e.message}`, null, true);
+      }
+    } finally {
+      this.isSyncingTracker = false;
+      if (icon) icon.classList.remove('animate-spin');
+    }
+  },
+
+  async renderTrackerFeedSection() {
+    const summaryGrid = document.getElementById('tracker-feed-summary-grid');
+    const feedList = document.getElementById('tracker-feed-list');
+    const statusPill = document.getElementById('tracker-feed-status-pill');
+    if (!summaryGrid || !feedList) return;
+
+    const feed = this.trackerFeed || await this.loadTrackerFeedBadge();
+    if (!feed) {
+      if (statusPill) statusPill.textContent = 'Tracker Feed Unavailable';
+      return;
+    }
+
+    if (statusPill) {
+      statusPill.textContent = feed.pending_sync_count > 0
+        ? `${feed.synced_slots_count} Synced • ${feed.pending_sync_count} Pending`
+        : `${feed.synced_slots_count} Slots Synced (Up to Date)`;
+    }
+
+    const t = feed.totals || {};
+    summaryGrid.innerHTML = `
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Prospects Contacted</div>
+        <div class="text-lg font-extrabold text-slate-900 mt-0.5">${t.prospects_contacted || 0}</div>
+      </div>
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Messages / Calls</div>
+        <div class="text-lg font-extrabold text-slate-900 mt-0.5">${t.messages_sent || 0}</div>
+      </div>
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Replies Received</div>
+        <div class="text-lg font-extrabold text-blue-700 mt-0.5">${t.replies_received || 0}</div>
+      </div>
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Positive Replies</div>
+        <div class="text-lg font-extrabold text-emerald-700 mt-0.5">${t.positive_replies || 0}</div>
+      </div>
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Meetings Booked</div>
+        <div class="text-lg font-extrabold text-teal-800 mt-0.5">${t.meetings_booked || 0}</div>
+      </div>
+      <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="text-[10px] font-semibold text-slate-500 uppercase">Follow-ups Logged</div>
+        <div class="text-lg font-extrabold text-slate-900 mt-0.5">${t.follow_ups_done || 0}</div>
+      </div>
+    `;
+
+    const items = (feed.feed || []).slice(0, 25);
+    if (items.length === 0) {
+      feedList.innerHTML = `<div class="py-8 text-center text-slate-400 text-xs">No SamaTracker outreach entries found since ${feed.since_date}.</div>`;
+      return;
+    }
+
+    feedList.innerHTML = items.map(item => `
+      <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white transition text-xs space-y-1.5">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center space-x-2">
+            <span class="font-bold text-slate-900">${item.employee_name}</span>
+            <span class="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold">${item.channel}</span>
+            ${item.campaign ? `<span class="text-[10px] text-slate-500 font-medium">${item.campaign}</span>` : ''}
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="text-[10px] text-slate-400">${item.work_date} (${item.time_range})</span>
+            ${item.is_synced
+              ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Synced (${item.extracted_count})</span>`
+              : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">Pending Sync</span>`}
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-600 whitespace-pre-line line-clamp-3">${item.task_description || ''}</p>
+        ${item.messages_sent > 0 || item.replies_received > 0 ? `
+          <div class="text-[10px] text-slate-500 flex items-center space-x-3 pt-1">
+            <span>Sent: <strong>${item.messages_sent}</strong></span>
+            <span>Replies: <strong>${item.replies_received}</strong></span>
+            <span>Positive: <strong class="text-emerald-700">${item.positive_replies}</strong></span>
+            <span>Meetings: <strong class="text-teal-700">${item.meetings_booked}</strong></span>
+          </div>
+        ` : ''}
+      </div>
+    `).join('');
   },
 
   // Outreach Modal
@@ -2275,7 +2508,7 @@ const App = {
     const q = val.toLowerCase().trim();
     const resultsEl = document.getElementById('cmdk-results');
     if (!q) {
-      resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">Search across deals, contacts, companies...</div>`;
+      resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">Search across initiatives, contacts, partner organizations...</div>`;
       return;
     }
     const matches = [];

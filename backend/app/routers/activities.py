@@ -1,5 +1,7 @@
 from fastapi import APIRouter
 from typing import Optional
+import uuid
+from datetime import date, timedelta
 from ..database import get_db
 from ..models import TaskCreate, TouchpointCreate
 
@@ -20,8 +22,7 @@ def list_tasks(status: Optional[str] = None):
 @router.post("/tasks")
 def create_task(payload: TaskCreate):
     with get_db() as conn:
-        count = conn.execute("SELECT COUNT(*) as c FROM tasks").fetchone()["c"]
-        tid = f"tsk_{count + 1}"
+        tid = f"tsk_{uuid.uuid4().hex[:8]}"
         conn.execute("""
             INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -59,8 +60,9 @@ def list_touchpoints(deal_id: Optional[str] = None, contact_id: Optional[str] = 
 @router.post("/touchpoints")
 def log_touchpoint(payload: TouchpointCreate):
     with get_db() as conn:
-        count = conn.execute("SELECT COUNT(*) as c FROM touchpoints").fetchone()["c"]
-        tpid = f"tp_{count + 1}"
+        tpid = f"tp_{uuid.uuid4().hex[:8]}"
+        today_str = date.today().isoformat()
+        followup_str = (date.today() + timedelta(days=3)).isoformat()
         conn.execute("""
             INSERT INTO touchpoints (id, contact_id, deal_id, channel, direction, outcome, note, user_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -68,16 +70,15 @@ def log_touchpoint(payload: TouchpointCreate):
 
         # Update contact touch counter
         if payload.contact_id:
-            conn.execute("UPDATE contacts SET outreach_touches = COALESCE(outreach_touches, 0) + 1, last_contacted = '2026-11-27' WHERE id = ?", (payload.contact_id,))
+            conn.execute("UPDATE contacts SET outreach_touches = COALESCE(outreach_touches, 0) + 1, last_contacted = ? WHERE id = ?", (today_str, payload.contact_id))
 
         # Auto-create follow-up task +3 days out
         task_id = None
         if payload.auto_followup and payload.outcome not in ("Not interested", "Bounced"):
-            t_count = conn.execute("SELECT COUNT(*) as c FROM tasks").fetchone()["c"]
-            task_id = f"tsk_{t_count + 1}"
+            task_id = f"tsk_{uuid.uuid4().hex[:8]}"
             conn.execute("""
                 INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id)
-                VALUES (?, ?, '2026-11-30', 'Medium', 'Pending', ?, 'contact', ?)
-            """, (task_id, f"Follow-up (+3d) via {payload.channel}", payload.user_id, payload.contact_id or payload.deal_id))
+                VALUES (?, ?, ?, 'Medium', 'Pending', ?, 'contact', ?)
+            """, (task_id, f"Follow-up (+3d) via {payload.channel}", followup_str, payload.user_id, payload.contact_id or payload.deal_id))
 
         return {"id": tpid, "followup_task_id": task_id, "status": "logged"}
