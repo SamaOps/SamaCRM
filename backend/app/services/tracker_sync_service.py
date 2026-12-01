@@ -559,10 +559,10 @@ def maybe_auto_sync_in_background(since_date: Optional[str] = None, max_slots: i
     threading.Thread(target=_runner, daemon=True).start()
 
 
-def get_tracker_feed_data(since_date: Optional[str] = None) -> Dict[str, Any]:
+def get_tracker_feed_data(since_date: Optional[str] = None, user_email: Optional[str] = None) -> Dict[str, Any]:
     """
     Returns live SamaTracker outreach metrics & chronological slot feed from `since_date` onwards,
-    annotated with each slot's CRM sync status.
+    scoped to `user_email` if provided (for Member role isolation).
     """
     start_date = since_date or settings.TRACKER_SYNC_START_DATE or "2026-11-24"
     slots = fetch_tracker_slots(start_date)
@@ -574,6 +574,9 @@ def get_tracker_feed_data(since_date: Optional[str] = None) -> Dict[str, Any]:
         sync_map = {r["slot_entry_id"]: dict(r) for r in sync_rows}
 
     relevant_slots = [s for s in slots if _is_relevant_slot(s, allowed_emails)]
+    if user_email:
+        target_em = user_email.strip().lower()
+        relevant_slots = [s for s in relevant_slots if (s.get("employee_email") or "").strip().lower() == target_em]
 
     totals = {
         "prospects_contacted": 0,

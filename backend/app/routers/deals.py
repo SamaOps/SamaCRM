@@ -1,16 +1,18 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Header
 from typing import List, Optional
 import json
 import uuid
-from ..database import get_db
+from ..database import get_db, resolve_scoped_actor
 from ..models import DealCreate, DealUpdate
 from ..services.tracker_sync_service import maybe_auto_sync_in_background
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 
 @router.get("")
-def list_deals(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None):
+def list_deals(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
     maybe_auto_sync_in_background(max_slots=6)
+    actor = resolve_scoped_actor(x_user_id)
+    effective_owner = actor["id"] if (actor and actor["is_member"]) else owner_id
     with get_db() as conn:
         query = """
             SELECT d.*, c.name as company_name, ct.first_name, ct.last_name, s.name as stage_name, s.color as stage_color
@@ -24,14 +26,15 @@ def list_deals(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None
         if pipeline_id and pipeline_id != "master":
             query += " AND d.pipeline_id = ?"
             params.append(pipeline_id)
-        if owner_id and owner_id != "all":
+        if effective_owner and effective_owner != "all":
             query += " AND d.owner_id = ?"
-            params.append(owner_id)
+            params.append(effective_owner)
         query += " ORDER BY d.closing_date ASC"
         return conn.execute(query, params).fetchall()
 
 @router.get("/{deal_id}")
-def get_deal(deal_id: str):
+def get_deal(deal_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
         deal = conn.execute("""
             SELECT d.*, c.name as company_name, ct.first_name, ct.last_name, ct.email as contact_email, ct.phone as contact_phone
@@ -42,13 +45,16 @@ def get_deal(deal_id: str):
         """, (deal_id,)).fetchone()
         if not deal:
             raise HTTPException(status_code=404, detail="Deal not found")
+        if actor and actor["is_member"] and deal.get("owner_id") != actor["id"]:
+            raise HTTPException(status_code=403, detail="Access restricted to your own initiatives")
         return deal
 
 @router.post("")
-def create_deal(payload: DealCreate):
+def create_deal(payload: DealCreate, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
-        # 1. Safely resolve owner_id
-        owner_id = payload.owner_id
+        # 1. Safely resolve owner_id (force self for Member; default self if omitted for Admin)
+        owner_id = actor["id"] if (actor and actor["is_member"]) else (payload.owner_id or (actor["id"] if actor else None))
         if owner_id:
             user_exists = conn.execute("SELECT id FROM users WHERE id = ?", (owner_id,)).fetchone()
             if not user_exists:

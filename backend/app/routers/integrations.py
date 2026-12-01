@@ -5,10 +5,10 @@ import uuid
 import sqlite3
 from pathlib import Path
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel
 
-from ..database import get_db
+from ..database import get_db, resolve_scoped_actor
 from ..services.gemini_service import gemini_service
 from ..services.tracker_sync_service import sync_from_tracker, get_tracker_feed_data
 
@@ -27,12 +27,15 @@ class TrackerSyncRequest(BaseModel):
     force_resync: Optional[bool] = False
 
 @router.get("/tracker-feed")
-def tracker_feed(since_date: Optional[str] = None):
+def tracker_feed(since_date: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
     """
     Live SamaTracker outreach metrics and chronological conversation feed from since_date (default 2026-11-24).
+    Scoped to the logged-in Member's own tracker entries if Member; full team for Admin.
     """
+    actor = resolve_scoped_actor(x_user_id)
+    user_email = actor["email"] if (actor and actor["is_member"]) else None
     try:
-        return get_tracker_feed_data(since_date=since_date)
+        return get_tracker_feed_data(since_date=since_date, user_email=user_email)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read SamaTracker feed: {str(e)}")
 

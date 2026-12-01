@@ -1,32 +1,40 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 from typing import Optional
 import uuid
 from datetime import date, timedelta
-from ..database import get_db
+from ..database import get_db, resolve_scoped_actor
 from ..models import TaskCreate, TouchpointCreate
 
 router = APIRouter(prefix="/api/activities", tags=["Activities"])
 
 @router.get("/tasks")
-def list_tasks(status: Optional[str] = None):
+def list_tasks(status: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    effective_owner = actor["id"] if (actor and actor["is_member"]) else owner_id
     with get_db() as conn:
-        q = "SELECT t.*, u.name as owner_name FROM tasks t LEFT JOIN users u ON t.owner_id = u.id"
+        q = "SELECT t.*, u.name as owner_name FROM tasks t LEFT JOIN users u ON t.owner_id = u.id WHERE 1=1"
+        params = []
+        if effective_owner and effective_owner != "all":
+            q += " AND t.owner_id = ?"
+            params.append(effective_owner)
         if status == "pending":
-            q += " WHERE t.status != 'Completed' ORDER BY t.due_at ASC"
+            q += " AND t.status != 'Completed' ORDER BY t.due_at ASC"
         elif status == "completed":
-            q += " WHERE t.status = 'Completed' ORDER BY t.due_at DESC"
+            q += " AND t.status = 'Completed' ORDER BY t.due_at DESC"
         else:
             q += " ORDER BY t.due_at ASC"
-        return conn.execute(q).fetchall()
+        return conn.execute(q, params).fetchall()
 
 @router.post("/tasks")
-def create_task(payload: TaskCreate):
+def create_task(payload: TaskCreate, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    effective_owner = actor["id"] if (actor and actor["is_member"]) else (payload.owner_id or (actor["id"] if actor else None))
     with get_db() as conn:
         tid = f"tsk_{uuid.uuid4().hex[:8]}"
         conn.execute("""
             INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (tid, payload.subject, payload.due_at, payload.priority, payload.status, payload.owner_id, payload.related_type, payload.related_id))
+        """, (tid, payload.subject, payload.due_at, payload.priority, payload.status, effective_owner, payload.related_type, payload.related_id))
         return {"id": tid, "status": "created"}
 
 @router.patch("/tasks/{task_id}/toggle")

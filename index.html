@@ -279,11 +279,12 @@
             </div>
 
             <div class="flex items-center space-x-2 shrink-0">
-              <!-- Scope Toggle: My Initiatives vs All Initiatives -->
-              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
+              <!-- Scope Toggle: My Initiatives vs All Team (Hidden for Members) -->
+              <div id="scope-toggle-container" class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
                 <button id="scope-pill-my" type="button" onclick="App.setScopeFilter('my')" class="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition text-slate-600 hover:text-slate-800">My Initiatives</button>
-                <button id="scope-pill-all" type="button" onclick="App.setScopeFilter('all')" class="h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition bg-white shadow-xs text-teal-800">All Initiatives</button>
+                <button id="scope-pill-all" type="button" onclick="App.setScopeFilter('all')" class="h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition bg-white shadow-xs text-teal-800">All Team</button>
               </div>
+              <span id="member-workspace-pill" class="hidden h-8 px-3 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 items-center">My Workspace</span>
 
               <!-- Board / List View Mode Switcher -->
               <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
@@ -427,9 +428,18 @@
 
         <!-- CONTACTS VIEW -->
         <section id="view-contacts" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-white">
-          <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
-            <span class="font-bold text-sm text-slate-800">Outreach Contacts</span>
-            <button onclick="App.openAddContactModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition">+ Add Contact</button>
+          <div class="h-14 border-b border-slate-200 px-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center space-x-3">
+              <span class="font-bold text-sm text-slate-800">Outreach Contacts</span>
+              <span id="contacts-count-pill" class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">0 Contacts</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <input id="contacts-search-input" type="text" oninput="App.renderContacts()" placeholder="Filter contacts..." class="h-8 w-44 sm:w-56 border border-slate-200 rounded-lg px-2.5 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:border-teal-500 transition" />
+              <select id="contacts-owner-filter" onchange="App.renderContacts()" class="crm-select shrink-0">
+                <option value="all">All Owners</option>
+              </select>
+              <button onclick="App.openAddContactModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition shrink-0">+ Add Contact</button>
+            </div>
           </div>
           <div class="flex-1 overflow-y-auto">
             <table class="w-full text-left border-collapse text-xs">

@@ -1,14 +1,16 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Header
 from typing import List, Optional
 import json
 import uuid
-from ..database import get_db
+from ..database import get_db, resolve_scoped_actor
 from ..models import ContactCreate
 
 router = APIRouter(prefix="/api/contacts", tags=["Contacts"])
 
 @router.get("")
-def list_contacts(search: Optional[str] = None, owner_id: Optional[str] = None, unreached: Optional[bool] = False):
+def list_contacts(search: Optional[str] = None, owner_id: Optional[str] = None, unreached: Optional[bool] = False, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    effective_owner = actor["id"] if (actor and actor["is_member"]) else owner_id
     with get_db() as conn:
         query = """
             SELECT ct.*, c.name as company_name, u.name as owner_name
@@ -19,12 +21,12 @@ def list_contacts(search: Optional[str] = None, owner_id: Optional[str] = None, 
         """
         params = []
         if search:
-            query += " AND (ct.first_name LIKE ? OR ct.last_name LIKE ? OR ct.email LIKE ?)"
+            query += " AND (LOWER(ct.first_name) LIKE LOWER(?) OR LOWER(ct.last_name) LIKE LOWER(?) OR LOWER(ct.email) LIKE LOWER(?))"
             s = f"%{search}%"
             params.extend([s, s, s])
-        if owner_id and owner_id != "all":
-            query += " AND ct.owner_id = ?"
-            params.append(owner_id)
+        if effective_owner and effective_owner != "all":
+            query += " AND (ct.owner_id = ? OR ct.id IN (SELECT contact_id FROM deals WHERE owner_id = ? AND contact_id IS NOT NULL))"
+            params.extend([effective_owner, effective_owner])
         if unreached:
             query += " AND (ct.outreach_touches = 0 OR ct.outreach_touches IS NULL)"
         query += " ORDER BY ct.created_at DESC"
@@ -42,7 +44,9 @@ def get_contact(contact_id: str):
         return {"contact": ct, "deals": deals, "touchpoints": touches}
 
 @router.post("")
-def create_contact(payload: ContactCreate):
+def create_contact(payload: ContactCreate, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    effective_owner = actor["id"] if (actor and actor["is_member"]) else (payload.owner_id or (actor["id"] if actor else None))
     with get_db() as conn:
         # Duplicate detection
         if payload.email:
@@ -60,7 +64,7 @@ def create_contact(payload: ContactCreate):
                     company_id = name_match["id"]
                 else:
                     new_cid = f"c_{uuid.uuid4().hex[:6]}"
-                    conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (new_cid, company_id, payload.owner_id))
+                    conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (new_cid, company_id, effective_owner))
                     company_id = new_cid
 
         ct_id = f"ct_{uuid.uuid4().hex[:6]}"
@@ -70,7 +74,7 @@ def create_contact(payload: ContactCreate):
         """, (
             ct_id, payload.first_name, payload.last_name, payload.email, payload.phone,
             payload.whatsapp or payload.phone, payload.linkedin, payload.title,
-            company_id, payload.source, payload.owner_id, payload.status,
+            company_id, payload.source, effective_owner, payload.status,
             json.dumps(payload.tags)
         ))
         return {"id": ct_id, "status": "created"}

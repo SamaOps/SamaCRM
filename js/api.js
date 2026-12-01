@@ -4,8 +4,18 @@ const API_BASE = '/api';
 const API = {
   async req(endpoint, options = {}) {
     try {
+      let authHeaders = {};
+      try {
+        const stored = localStorage.getItem('sama_crm_session');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && parsed.user && parsed.user.id) {
+            authHeaders['X-User-Id'] = parsed.user.id;
+          }
+        }
+      } catch (_) {}
       const res = await fetch(`${API_BASE}${endpoint}`, {
-        headers: { 'Content-Type': 'application/json', ...options.headers },
+        headers: { 'Content-Type': 'application/json', ...authHeaders, ...options.headers },
         ...options,
       });
       if (!res.ok) {
@@ -129,11 +139,11 @@ const API = {
   },
 
   // Reports
-  getReports(pipelineId = 'corporate') {
-    return this.req(`/reports/metrics?pipeline_id=${pipelineId}`);
+  getReports(pipelineId = 'corporate', ownerId = 'all') {
+    return this.req(`/reports/metrics?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
   },
-  getBiginReports(pipelineId = 'corporate') {
-    return this.req(`/reports/bigin-summary?pipeline_id=${pipelineId}`);
+  getBiginReports(pipelineId = 'corporate', ownerId = 'all') {
+    return this.req(`/reports/bigin-summary?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
   },
 
   // SamaTracker Integration

@@ -356,23 +356,53 @@ const App = {
       ? pipePool.filter(d => d.owner_id === this.currentUser.id)
       : pipePool;
 
-    // 1. Dynamic Owners with live counts
+    // 1. Dynamic Owners with live counts (hidden for Member since they only see their own workspace)
+    const scopeBox = document.getElementById('scope-toggle-container');
+    const memberPill = document.getElementById('member-workspace-pill');
     const ownerSelect = document.getElementById('filter-owner');
-    if (ownerSelect) {
-      const prev = this.filterOwner || 'all';
-      const ownerCounts = {};
-      pipePool.forEach(d => {
-        if (d.owner_id) ownerCounts[d.owner_id] = (ownerCounts[d.owner_id] || 0) + 1;
-      });
-      if (isMember) {
-        const myCount = ownerCounts[this.currentUser.id] || 0;
-        ownerSelect.innerHTML = `<option value="all">All Team Initiatives (${pipePool.length})</option><option value="${this.currentUser.id}">My Initiatives (${myCount})</option>`;
-      } else {
+    const contactsOwnerSelect = document.getElementById('contacts-owner-filter');
+
+    if (isMember) {
+      this.activeScope = 'my';
+      this.filterOwner = this.currentUser.id;
+      if (scopeBox) scopeBox.classList.add('hidden');
+      if (memberPill) {
+        memberPill.classList.remove('hidden');
+        memberPill.classList.add('inline-flex');
+      }
+      if (ownerSelect) ownerSelect.classList.add('hidden');
+      if (contactsOwnerSelect) contactsOwnerSelect.classList.add('hidden');
+    } else {
+      if (scopeBox) scopeBox.classList.remove('hidden');
+      if (memberPill) {
+        memberPill.classList.add('hidden');
+        memberPill.classList.remove('inline-flex');
+      }
+      if (ownerSelect) {
+        ownerSelect.classList.remove('hidden');
+        const prev = this.filterOwner || 'all';
+        const ownerCounts = {};
+        pipePool.forEach(d => {
+          if (d.owner_id) ownerCounts[d.owner_id] = (ownerCounts[d.owner_id] || 0) + 1;
+        });
         ownerSelect.innerHTML = `<option value="all">All Owners (${pipePool.length})</option>` +
           this.users.map(u => `<option value="${u.id}">${u.name} (${ownerCounts[u.id] || 0})</option>`).join('');
+        if ([...ownerSelect.options].some(o => o.value === prev)) {
+          ownerSelect.value = prev;
+        }
       }
-      if ([...ownerSelect.options].some(o => o.value === prev)) {
-        ownerSelect.value = prev;
+      if (contactsOwnerSelect) {
+        contactsOwnerSelect.classList.remove('hidden');
+        const prevCtOwner = contactsOwnerSelect.value || 'all';
+        const ctCounts = {};
+        (this.contacts || []).forEach(c => {
+          if (c.owner_id) ctCounts[c.owner_id] = (ctCounts[c.owner_id] || 0) + 1;
+        });
+        contactsOwnerSelect.innerHTML = `<option value="all">All Owners (${(this.contacts || []).length})</option>` +
+          this.users.map(u => `<option value="${u.id}">${u.name} (${ctCounts[u.id] || 0})</option>`).join('');
+        if ([...contactsOwnerSelect.options].some(o => o.value === prevCtOwner)) {
+          contactsOwnerSelect.value = prevCtOwner;
+        }
       }
     }
 
@@ -617,14 +647,21 @@ const App = {
     this.renderBoard();
   },
 
-  // Scoping: My Deals vs All Deals (Zoho Bigin Scoping Standard)
+  // Scoping: My Initiatives vs All Team (Role-Enforced)
   setScopeFilter(scope) {
+    if (this.currentUser && this.currentUser.role === 'Member') {
+      scope = 'my';
+    }
     this.activeScope = scope;
     this.updateScopePills();
     this.renderUser();
     this.renderBoard();
     this.renderHome();
-    const label = scope === 'my' ? 'My Initiatives (Scoped)' : 'All Initiatives (Team)';
+    this.renderContacts();
+    this.renderCompanies();
+    this.renderActivities();
+    this.renderReports();
+    const label = scope === 'my' ? 'My Workspace (Personal View)' : 'All Team Data';
     this.showToast(`Viewing: ${label}`);
   },
 
@@ -1216,19 +1253,46 @@ const App = {
     }
   },
 
-  // Contacts
+  // Contacts (Clean table + Dynamic Owner/Scope Filtering)
   renderContacts() {
     const tbody = document.getElementById('contacts-tbody');
     if (!tbody) return;
-    const badge = document.getElementById('badge-contacts');
-    if (badge) badge.textContent = this.contacts.length;
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const searchQ = (document.getElementById('contacts-search-input')?.value || '').trim().toLowerCase();
+    const ownerFilterVal = document.getElementById('contacts-owner-filter')?.value || 'all';
 
-    tbody.innerHTML = this.contacts.map(c => {
+    let list = this.contacts || [];
+    if (isMember) {
+      list = list.filter(c => c.owner_id === this.currentUser.id || (this.allDeals || this.deals).some(d => d.contact_id === c.id && d.owner_id === this.currentUser.id));
+    } else if (ownerFilterVal !== 'all') {
+      list = list.filter(c => c.owner_id === ownerFilterVal);
+    } else if (this.activeScope === 'my' && this.currentUser) {
+      list = list.filter(c => c.owner_id === this.currentUser.id);
+    }
+
+    if (searchQ) {
+      list = list.filter(c => {
+        const compName = (this.getCompany(c.company_id).name || '').toLowerCase();
+        const fullName = this.formatContactName(c).toLowerCase();
+        return fullName.includes(searchQ) || compName.includes(searchQ) || (c.email || '').toLowerCase().includes(searchQ) || (c.phone || '').toLowerCase().includes(searchQ);
+      });
+    }
+
+    const badge = document.getElementById('badge-contacts');
+    if (badge) badge.textContent = list.length;
+    const countPill = document.getElementById('contacts-count-pill');
+    if (countPill) countPill.textContent = `${list.length} ${list.length === 1 ? 'Contact' : 'Contacts'}`;
+
+    if (list.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="py-12 text-center text-slate-400 text-xs">No contacts found for your view.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = list.map(c => {
       const comp = this.getCompany(c.company_id);
       const owner = this.getUser(c.owner_id);
       const initials = this.getContactInitials(c);
       const fullName = this.formatContactName(c);
-      const fromTracker = (this.allDeals || this.deals).some(d => d.contact_id === c.id && this.isFromTracker(d.source));
 
       return `
         <tr class="hover:bg-slate-50 transition">
@@ -1239,7 +1303,6 @@ const App = {
             <div class="font-semibold text-slate-800 flex items-center space-x-2.5">
               <span class="w-6 h-6 shrink-0 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px] uppercase select-none">${initials}</span>
               <span class="truncate">${fullName}</span>
-              ${fromTracker ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 shrink-0">SamaTracker</span>` : ''}
             </div>
           </td>
           <td class="py-2.5 px-3">
@@ -1252,7 +1315,7 @@ const App = {
           </td>
           <td class="py-2.5 px-3">
             <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status || 'New Lead'}</span>
-            <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches${c.source ? ` • ${c.source}` : ''}</div>
           </td>
           <td class="py-2.5 px-3 text-slate-600">${owner.name}</td>
           <td class="py-2.5 px-3 text-right">
@@ -1263,15 +1326,30 @@ const App = {
     }).join('');
   },
 
-  // Companies / Partner Organizations
+  // Companies / Partner Organizations (Dynamically scoped by Role / View)
   renderCompanies() {
     const grid = document.getElementById('companies-grid');
     if (!grid) return;
-    document.getElementById('badge-companies').textContent = this.companies.length;
-
     const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
 
-    if (this.companies.length === 0) {
+    let visibleCompanies = this.companies || [];
+    if (isMember && this.currentUser) {
+      visibleCompanies = visibleCompanies.filter(co =>
+        co.owner_id === this.currentUser.id ||
+        dealsPool.some(d => d.company_id === co.id && d.owner_id === this.currentUser.id) ||
+        this.contacts.some(c => c.company_id === co.id && c.owner_id === this.currentUser.id)
+      );
+    } else if (this.activeScope === 'my' && this.currentUser) {
+      visibleCompanies = visibleCompanies.filter(co =>
+        co.owner_id === this.currentUser.id ||
+        dealsPool.some(d => d.company_id === co.id && d.owner_id === this.currentUser.id)
+      );
+    }
+
+    document.getElementById('badge-companies').textContent = visibleCompanies.length;
+
+    if (visibleCompanies.length === 0) {
       grid.innerHTML = `
         <div class="col-span-3 text-center py-16 text-slate-400 bg-white rounded-2xl border border-slate-200">
           No partner organizations added yet. Click "+ Add Partner Org" to register one.
@@ -1280,7 +1358,7 @@ const App = {
       return;
     }
 
-    grid.innerHTML = this.companies.map(co => {
+    grid.innerHTML = visibleCompanies.map(co => {
       const lContacts = this.contacts.filter(c => c.company_id === co.id);
       const lDeals = this.deals.filter(d => d.company_id === co.id);
       const owner = this.getUser(co.owner_id);
@@ -1419,6 +1497,12 @@ const App = {
     const isMember = this.currentUser && this.currentUser.role === 'Member';
 
     let list = this.tasks || [];
+    if ((isMember || this.activeScope === 'my') && this.currentUser) {
+      list = list.filter(t => t.owner_id === this.currentUser.id);
+    } else if (!isMember && this.filterOwner && this.filterOwner !== 'all') {
+      list = list.filter(t => t.owner_id === this.filterOwner);
+    }
+
     if (this.activitiesFilter === 'pending') {
       list = list.filter(t => t.status !== 'Completed');
     } else if (this.activitiesFilter === 'completed') {
@@ -1505,10 +1589,17 @@ const App = {
     await this.renderReports();
   },
 
-  // Reports (Zoho Bigin CRM Reports & Overview)
+  // Reports (Zoho Bigin CRM Reports & Overview - Role-Scoped)
   async renderReports() {
     try {
-      const data = await API.getBiginReports(this.biginReportPipeline);
+      const isMember = this.currentUser && this.currentUser.role === 'Member';
+      const scopedOwner = isMember
+        ? this.currentUser.id
+        : (this.activeScope === 'my' && this.currentUser ? this.currentUser.id : (this.filterOwner || 'all'));
+      const memberFilterEl = document.getElementById('tracker-feed-member-filter');
+      if (memberFilterEl) memberFilterEl.classList.toggle('hidden', isMember);
+
+      const data = await API.getBiginReports(this.biginReportPipeline, scopedOwner);
 
       // 1. Core KPIs
       const totEl = document.getElementById('bigin-kpi-total');

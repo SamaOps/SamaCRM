@@ -123,6 +123,22 @@ def get_db():
         finally:
             conn.close()
 
+
+def resolve_scoped_actor(x_user_id: str = None):
+    """
+    Looks up the signed-in user from X-User-Id header.
+    Returns dict with id, name, email, role, is_member, or None if unauthenticated/missing.
+    """
+    if not x_user_id:
+        return None
+    with get_db() as conn:
+        u = conn.execute("SELECT id, name, email, role FROM users WHERE id = ?", (x_user_id,)).fetchone()
+        if not u:
+            return None
+        d = dict(u)
+        d["is_member"] = (d.get("role") == "Member")
+        return d
+
 def init_db():
     if settings.DATABASE_URL:
         schema_path = Path(__file__).resolve().parent.parent.parent / "supabase_schema.sql"
