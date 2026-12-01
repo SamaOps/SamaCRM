@@ -121,7 +121,7 @@ const App = {
   async refreshData() {
     if (!this.currentUser) return;
     try {
-      const [users, pipelinesData, deals, allDeals, contacts, companies, tasks, products] = await Promise.all([
+      const [users, pipelinesData, deals, allDeals, contacts, companies, tasks, products, emails, emailAccount] = await Promise.all([
         API.getUsers(),
         API.getPipelines(),
         API.getDeals(this.activePipelineId, this.filterOwner),
@@ -129,7 +129,9 @@ const App = {
         API.getContacts(),
         API.getCompanies(),
         API.getTasks(),
-        API.getProducts().catch(() => [])
+        API.getProducts().catch(() => []),
+        API.getEmails({ limit: 150 }).catch(() => []),
+        API.getEmailAccount().catch(() => ({ connected: false }))
       ]);
 
       this.users = users;
@@ -141,6 +143,8 @@ const App = {
       this.companies = companies;
       this.tasks = tasks;
       this.products = products || [];
+      this.emails = emails || [];
+      this.emailAccount = emailAccount || { connected: false };
 
       this.renderUser();
       this.renderNotifications();
@@ -150,6 +154,7 @@ const App = {
       this.renderCompanies();
       this.renderProducts();
       this.renderActivities();
+      this.renderEmailsView();
       this.renderReports();
       this.loadTrackerFeedBadge();
     } catch (e) {
@@ -240,6 +245,7 @@ const App = {
         companies: 'Partner Organizations',
         products: 'Programs & Offerings',
         activities: 'Activities',
+        emails: 'Inbox & Emails',
         reports: 'Reports'
       };
       breadcrumb.textContent = labels[module] || module;
@@ -263,6 +269,7 @@ const App = {
     if (module === 'companies') this.renderCompanies();
     if (module === 'products') this.renderProducts();
     if (module === 'activities') this.renderActivities();
+    if (module === 'emails') this.renderEmailsView();
     if (module === 'reports') this.renderReports();
   },
 
@@ -1060,26 +1067,40 @@ const App = {
     }
   },
 
-  // Record Detail Slide-Over
+  // Record Detail Slide-Over (Unified for Initiative, Partner Org, Contact)
   async openRecordDetail(dealId) {
-    this.activeRecordId = dealId;
-    const deal = this.deals.find(d => d.id === dealId);
+    const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+    const deal = dealsPool.find(d => d.id === dealId);
     if (!deal) return;
+
+    this.activeRecordType = 'deal';
+    this.activeRecordId = dealId;
 
     const comp = this.getCompany(deal.company_id);
     const ct = this.getContact(deal.contact_id);
 
     document.getElementById('slideover-title').textContent = deal.title;
-    document.getElementById('slideover-title-sub').textContent = comp.name;
+    document.getElementById('slideover-title-sub').textContent = `Initiative • ${comp.name}`;
     const dtLabel = deal.donation_type ? ` • ${deal.donation_type}` : '';
     const amtLabel = (deal.amount && deal.amount > 0) ? ` • ₹${Number(deal.amount).toLocaleString('en-IN')}` : '';
     document.getElementById('slideover-meta').textContent = `${comp.name} • ${this.formatContactName(ct)} (${ct.title || 'Lead'})${dtLabel}${amtLabel}`;
     document.getElementById('slideover-amount').textContent = deal.donation_type || (deal.tags && deal.tags[0]) || 'Outreach Lead';
-    document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date}`;
+    document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date || 'Ongoing'}`;
+
+    const actionsEl = document.getElementById('slideover-actions');
+    if (actionsEl) {
+      actionsEl.innerHTML = `
+        <button onclick="App.openComposeEmailModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}', toEmail: '${ct.email || ''}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
+        <button onclick="App.openAddDocumentModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
+        ${comp.id ? `<button onclick="App.openCompanyDetail('${comp.id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">View Org: ${comp.name}</button>` : ''}
+        ${ct.id ? `<button onclick="App.openContactDetail('${ct.id}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-[11px] transition">View Contact</button>` : ''}
+      `;
+    }
 
     // Chevrons
     const pStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id).sort((a,b) => a.stage_order - b.stage_order);
     const chevronsBar = document.getElementById('slideover-chevrons');
+    chevronsBar.classList.remove('hidden');
     const currIdx = pStages.findIndex(s => s.id === deal.stage_id);
 
     chevronsBar.innerHTML = pStages.map((st, idx) => {
@@ -1097,9 +1118,86 @@ const App = {
     document.getElementById('slideover-backdrop').classList.remove('hidden');
   },
 
+  async openCompanyDetail(companyId) {
+    const comp = this.companies.find(c => c.id === companyId);
+    if (!comp) return;
+
+    this.activeRecordType = 'company';
+    this.activeRecordId = companyId;
+
+    const owner = this.getUser(comp.owner_id);
+    const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+    const lDeals = dealsPool.filter(d => d.company_id === comp.id);
+    const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
+
+    document.getElementById('slideover-title').textContent = comp.name;
+    document.getElementById('slideover-title-sub').textContent = 'Partner Organization Profile';
+    document.getElementById('slideover-meta').textContent = `${comp.industry || 'Partner'} • ${comp.location || 'Location not set'} • ${lContacts.length} Contacts • ${lDeals.length} Initiatives`;
+    document.getElementById('slideover-amount').textContent = `Lead: ${owner.name}`;
+    document.getElementById('slideover-closing').textContent = comp.website ? comp.website.replace(/^https?:\/\//, '') : 'No website linked';
+
+    const chevronsBar = document.getElementById('slideover-chevrons');
+    if (chevronsBar) {
+      chevronsBar.innerHTML = '';
+      chevronsBar.classList.add('hidden');
+    }
+
+    const actionsEl = document.getElementById('slideover-actions');
+    if (actionsEl) {
+      const firstEmail = (lContacts.find(c => c.email) || {}).email || '';
+      actionsEl.innerHTML = `
+        <button onclick="App.openComposeEmailModal({ companyId: '${comp.id}', toEmail: '${firstEmail}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
+        <button onclick="App.openAddDocumentModal({ companyId: '${comp.id}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
+        <button onclick="App.openAddDealModal()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">+ Add Initiative</button>
+        <button onclick="App.openAddContactModal()" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-[11px] transition">+ Add Contact</button>
+      `;
+    }
+
+    this.setRecordTab('timeline');
+    document.getElementById('slideover-backdrop').classList.remove('hidden');
+  },
+
+  async openContactDetail(contactId) {
+    const ct = this.contacts.find(c => c.id === contactId);
+    if (!ct) return;
+
+    this.activeRecordType = 'contact';
+    this.activeRecordId = contactId;
+
+    const comp = this.getCompany(ct.company_id);
+    const owner = this.getUser(ct.owner_id);
+    const fullName = this.formatContactName(ct);
+
+    document.getElementById('slideover-title').textContent = fullName;
+    document.getElementById('slideover-title-sub').textContent = `Stakeholder Contact • ${comp.name}`;
+    document.getElementById('slideover-meta').textContent = `${comp.name}${ct.title ? ' • ' + ct.title : ''}${ct.email ? ' • ' + ct.email : ''}${ct.phone ? ' • ' + ct.phone : ''}`;
+    document.getElementById('slideover-amount').textContent = ct.status || 'Active Lead';
+    document.getElementById('slideover-closing').textContent = `Owner: ${owner.name}`;
+
+    const chevronsBar = document.getElementById('slideover-chevrons');
+    if (chevronsBar) {
+      chevronsBar.innerHTML = '';
+      chevronsBar.classList.add('hidden');
+    }
+
+    const actionsEl = document.getElementById('slideover-actions');
+    if (actionsEl) {
+      actionsEl.innerHTML = `
+        <button onclick="App.openComposeEmailModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}', toEmail: '${ct.email || ''}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
+        <button onclick="App.openAddDocumentModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
+        <button onclick="App.openOutreachModal('${ct.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-[11px] transition">+ Log Outreach</button>
+        ${ct.company_id ? `<button onclick="App.openCompanyDetail('${ct.company_id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">View Org: ${comp.name}</button>` : ''}
+      `;
+    }
+
+    this.setRecordTab('timeline');
+    document.getElementById('slideover-backdrop').classList.remove('hidden');
+  },
+
   closeRecordDetail() {
     document.getElementById('slideover-backdrop').classList.add('hidden');
     this.activeRecordId = null;
+    this.activeRecordType = null;
   },
 
   async setDealStageFromChevron(dealId, targetStageId) {
@@ -1107,13 +1205,15 @@ const App = {
     if (!st) return;
 
     if (st.stage_type === 'won') {
-      const deal = this.deals.find(d => d.id === dealId);
+      const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+      const deal = dealsPool.find(d => d.id === dealId);
       this.pendingWonDealId = dealId;
       this.openWonModal(deal, st);
       return;
     }
     if (st.stage_type === 'lost') {
-      const deal = this.deals.find(d => d.id === dealId);
+      const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+      const deal = dealsPool.find(d => d.id === dealId);
       this.pendingLostDealId = dealId;
       this.openLostModal(deal);
       return;
@@ -1127,72 +1227,223 @@ const App = {
 
   async setRecordTab(tab) {
     this.activeRecordTab = tab;
-    ['timeline', 'notes', 'activities', 'outreach', 'ai_intelligence'].forEach(t => {
+    ['timeline', 'emails', 'documents', 'outreach'].forEach(t => {
       const btn = document.getElementById('btn-tab-' + t);
       if (btn) {
-        btn.className = t === tab ? 'h-full border-b-2 border-teal-600 text-teal-700 font-bold' : 'h-full border-b-2 border-transparent text-slate-500';
+        btn.className = t === tab
+          ? 'h-full border-b-2 border-teal-600 text-teal-700 font-bold whitespace-nowrap'
+          : 'h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap';
       }
     });
 
-    const deal = this.deals.find(d => d.id === this.activeRecordId);
-    const ct = deal ? this.getContact(deal.contact_id) : this.contacts[0];
-    const comp = deal ? this.getCompany(deal.company_id) : this.companies[0];
     const container = document.getElementById('slideover-tab-content');
+    const rType = this.activeRecordType || 'deal';
+    const rId = this.activeRecordId;
+    const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+
+    const deal = rType === 'deal' ? dealsPool.find(d => d.id === rId) : null;
+    const comp = rType === 'company' ? this.companies.find(c => c.id === rId) : (deal ? this.getCompany(deal.company_id) : null);
+    const ct = rType === 'contact' ? this.contacts.find(c => c.id === rId) : (deal ? this.getContact(deal.contact_id) : null);
+
+    const ctxParams = {};
+    if (deal?.id) ctxParams.deal_id = deal.id;
+    else if (comp?.id && rType === 'company') ctxParams.company_id = comp.id;
+    else if (ct?.id && rType === 'contact') ctxParams.contact_id = ct.id;
 
     if (tab === 'timeline') {
+      if (rType === 'company' && comp) {
+        const lDeals = dealsPool.filter(d => d.company_id === comp.id);
+        const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
+        const touchResults = await Promise.all([
+          ...lDeals.slice(0, 6).map(d => API.getTouchpoints(d.id, '').catch(() => [])),
+          ...lContacts.slice(0, 6).map(c => API.getTouchpoints('', c.id).catch(() => []))
+        ]);
+        const tpMap = new Map();
+        touchResults.flat().forEach(tp => tpMap.set(tp.id, tp));
+        const touches = Array.from(tpMap.values()).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || '')));
+
+        container.innerHTML = `
+          <div class="space-y-5">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h4 class="font-bold text-slate-800">Linked Initiatives (${lDeals.length})</h4>
+                <button onclick="App.openAddDealModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ New Initiative</button>
+              </div>
+              <div class="space-y-2">
+                ${lDeals.map(d => {
+                  const st = this.getStage(d.stage_id);
+                  const owner = this.getUser(d.owner_id);
+                  return `
+                    <div onclick="App.openRecordDetail('${d.id}')" class="p-3 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer transition flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-slate-900 truncate">${d.title}</div>
+                        <div class="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                          <span class="px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${st.name}</span>
+                          <span>• ${d.donation_type || 'CSR Funds'}</span>
+                        </div>
+                      </div>
+                      <div class="flex items-center space-x-2 shrink-0">
+                        ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
+                        <span class="text-teal-700 font-semibold text-[11px]">Open &rarr;</span>
+                      </div>
+                    </div>
+                  `;
+                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No initiatives linked to this organization yet.</div>`}
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h4 class="font-bold text-slate-800">Key Stakeholders (${lContacts.length})</h4>
+                <button onclick="App.openAddContactModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ Add Contact</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${lContacts.map(c => `
+                  <div onclick="App.openContactDetail('${c.id}')" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer transition flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-semibold text-slate-800 truncate">${this.formatContactName(c)}</div>
+                      <div class="text-[10px] text-slate-500 truncate">${c.title || c.email || c.phone || 'Stakeholder'}</div>
+                    </div>
+                    <span class="text-[10px] text-teal-700 font-semibold shrink-0">Open</span>
+                  </div>
+                `).join('') || `<div class="col-span-2 p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No contacts registered for this partner yet.</div>`}
+              </div>
+            </div>
+
+            <div>
+              <h4 class="font-bold text-slate-800 mb-2">Recent Touchpoint History (${touches.length})</h4>
+              <div class="space-y-2">
+                ${touches.slice(0, 12).map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No touches recorded yet.</div>`}
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (rType === 'contact' && ct) {
+        const lDeals = dealsPool.filter(d => d.contact_id === ct.id || (ct.company_id && d.company_id === ct.company_id));
+        const touches = await API.getTouchpoints('', ct.id).catch(() => []);
+        container.innerHTML = `
+          <div class="space-y-5">
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 gap-3">
+              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Email</div><div class="font-semibold text-slate-800 mt-0.5">${ct.email || 'Not captured'}</div></div>
+              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Phone</div><div class="font-semibold text-slate-800 mt-0.5">${ct.phone || 'Not captured'}</div></div>
+              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Organization</div><div class="font-semibold text-teal-700 mt-0.5 cursor-pointer hover:underline" onclick="${ct.company_id ? `App.openCompanyDetail('${ct.company_id}')` : ''}">${comp ? comp.name : 'Direct Lead'}</div></div>
+              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Source</div><div class="font-semibold text-slate-800 mt-0.5">${ct.source || 'CRM Direct'}</div></div>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-800 mb-2">Related Initiatives (${lDeals.length})</h4>
+              <div class="space-y-2">
+                ${lDeals.map(d => {
+                  const st = this.getStage(d.stage_id);
+                  return `
+                    <div onclick="App.openRecordDetail('${d.id}')" class="p-3 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer flex items-center justify-between">
+                      <div>
+                        <div class="font-semibold text-slate-900">${d.title}</div>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${st.name}</span>
+                      </div>
+                      <span class="text-teal-700 font-semibold text-[11px]">Open &rarr;</span>
+                    </div>
+                  `;
+                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No initiatives linked to this contact yet.</div>`}
+              </div>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-800 mb-2">Chronological Touchpoint History (${touches.length})</h4>
+              <div class="space-y-2">
+                ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No touches logged yet.</div>`}
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
       const touches = await API.getTouchpoints(deal?.id, ct?.id);
       container.innerHTML = `
         <div class="space-y-3">
           <div class="font-bold text-slate-800 mb-2">Chronological Touchpoint History</div>
-          ${touches.map(tp => `
-            <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-bold text-teal-700">${tp.channel} (${tp.direction})</span>
-                <div class="flex items-center space-x-1.5">
-                  ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
-                  <span class="text-[10px] bg-slate-200 px-1.5 py-0.2 rounded font-semibold">${tp.outcome}</span>
-                </div>
-              </div>
-              <p class="text-slate-600 text-[11px]">${tp.note}</p>
-              <div class="text-[10px] text-slate-400">${tp.occurred_at}</div>
-            </div>
-          `).join('')}
+          ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
           ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400">No touches logged yet.</div>` : ''}
         </div>
       `;
+    } else if (tab === 'emails') {
+      const emails = await API.getEmails(ctxParams).catch(() => []);
+      const defaultTo = ct?.email || '';
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-slate-900 text-xs">Email Conversations (${emails.length})</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Threaded inbound prospect replies &amp; outbound outreach emails</p>
+            </div>
+            <button onclick="App.openComposeEmailModal({ dealId: '${deal?.id || ''}', companyId: '${comp?.id || ''}', contactId: '${ct?.id || ''}', toEmail: '${defaultTo}' })" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg text-xs font-semibold hover:bg-teal-800 transition shrink-0">
+              + Compose Email
+            </button>
+          </div>
+          <div class="space-y-3">
+            ${emails.map(em => this.renderEmailCardHtml(em)).join('')}
+            ${emails.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No email conversations matched yet. Click "+ Compose Email" or connect Gmail Inbox under Emails.</div>` : ''}
+          </div>
+        </div>
+      `;
+    } else if (tab === 'documents') {
+      const docs = await API.getDocuments(ctxParams).catch(() => []);
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-slate-900 text-xs">Shared Documents &amp; Links (${docs.length})</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">CSR Proposals, MoUs, Appreciation Letters, 80G/12A compliance &amp; Drive decks</p>
+            </div>
+            <button onclick="App.openAddDocumentModal({ dealId: '${deal?.id || ''}', companyId: '${comp?.id || ''}', contactId: '${ct?.id || ''}' })" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg text-xs font-semibold hover:bg-teal-800 transition shrink-0">
+              + Share / Upload Doc
+            </button>
+          </div>
+          ${this.renderDocumentsListHtml(docs)}
+        </div>
+      `;
     } else if (tab === 'outreach') {
-      const touches = await API.getTouchpoints(deal?.id, ct?.id);
+      const targetTouchId = deal?.id || ct?.id || '';
+      const touches = await API.getTouchpoints(deal?.id || '', ct?.id || '').catch(() => []);
       container.innerHTML = `
         <div class="space-y-4">
           <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
             <div>
-              <div class="font-bold text-slate-900 text-xs">Outreach Cadence & Engagement</div>
-              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence with ${this.formatContactName(ct)} (${comp.name})</p>
+              <div class="font-bold text-slate-900 text-xs">Outreach Cadence &amp; Engagement</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence${comp ? ' (' + comp.name + ')' : ''}</p>
             </div>
-            <button onclick="App.openOutreachModal('${deal.id}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition">
-              + Log New Touchpoint
-            </button>
+            ${targetTouchId ? `
+              <button onclick="App.openOutreachModal('${targetTouchId}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition">
+                + Log New Touchpoint
+              </button>
+            ` : ''}
           </div>
           <div class="space-y-2.5">
             <div class="text-xs font-bold text-slate-700">Logged Outreach Interactions (${touches.length})</div>
-            ${touches.map(tp => `
-              <div class="p-3 bg-white rounded-xl border border-slate-200 space-y-1 hover:border-teal-300 transition">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
-                  <div class="flex items-center space-x-1.5">
-                    ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
-                    <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome}</span>
-                  </div>
-                </div>
-                <p class="text-slate-600 text-xs pt-1">${tp.note}</p>
-                <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 mt-2">${tp.occurred_at}</div>
-              </div>
-            `).join('')}
-            ${touches.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No outreach touches logged for this initiative yet.</div>` : ''}
+            ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
+            ${touches.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No outreach touches logged yet.</div>` : ''}
           </div>
         </div>
       `;
     }
+  },
+
+  renderTouchpointCardHtml(tp) {
+    return `
+      <div class="p-3 bg-white rounded-xl border border-slate-200 space-y-1 hover:border-teal-300 transition">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
+          <div class="flex items-center space-x-1.5">
+            ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
+            <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome || 'Logged'}</span>
+          </div>
+        </div>
+        <p class="text-slate-600 text-xs pt-1">${tp.note || tp.summary || ''}</p>
+        <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 mt-2">${tp.occurred_at || tp.timestamp || ''}</div>
+      </div>
+    `;
   },
 
   // Home Dashboard (Outreach Focused Zoho Bigin Standard)
@@ -1317,14 +1568,14 @@ const App = {
       const fullName = this.formatContactName(c);
 
       return `
-        <tr class="hover:bg-slate-50 transition">
-          <td class="py-2.5 px-3">
+        <tr onclick="App.openContactDetail('${c.id}')" class="hover:bg-slate-50 transition cursor-pointer">
+          <td class="py-2.5 px-3" onclick="event.stopPropagation()">
             <input type="checkbox" />
           </td>
           <td class="py-2.5 px-3">
             <div class="font-semibold text-slate-800 flex items-center space-x-2.5">
               <span class="w-6 h-6 shrink-0 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center text-[10px] uppercase select-none">${initials}</span>
-              <span class="truncate">${fullName}</span>
+              <span class="truncate hover:text-teal-700">${fullName}</span>
             </div>
           </td>
           <td class="py-2.5 px-3">
@@ -1345,7 +1596,8 @@ const App = {
               <span>${owner.name}</span>
             </div>
           </td>
-          <td class="py-2.5 px-3 text-right">
+          <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap" onclick="event.stopPropagation()">
+            <button onclick="App.openComposeEmailModal({ contactId: '${c.id}', companyId: '${c.company_id || ''}', toEmail: '${c.email || ''}' })" class="px-2 py-1 bg-slate-100 text-slate-700 font-semibold rounded hover:bg-slate-200 text-xs">Email</button>
             <button onclick="App.openOutreachModal('${c.id}')" class="px-2 py-1 bg-teal-50 text-teal-700 font-semibold rounded hover:bg-teal-100 text-xs">Log Outreach</button>
           </td>
         </tr>
@@ -1387,7 +1639,9 @@ const App = {
 
     grid.innerHTML = visibleCompanies.map(co => {
       const lContacts = this.contacts.filter(c => c.company_id === co.id);
-      const lDeals = this.deals.filter(d => d.company_id === co.id);
+      const lDeals = dealsPool.filter(d => d.company_id === co.id);
+      const contactCount = Math.max(lContacts.length, co.contacts_count || 0);
+      const dealCount = Math.max(lDeals.length, co.deals_count || 0);
       const owner = this.getUser(co.owner_id);
 
       let sectorBadge = co.industry || 'Corporate Partner';
@@ -1397,16 +1651,16 @@ const App = {
       else if (sectorBadge.includes('Government')) sectorColor = 'bg-amber-50 text-amber-700 border-amber-200';
 
       return `
-        <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition flex flex-col justify-between">
+        <div onclick="App.openCompanyDetail('${co.id}')" class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition cursor-pointer flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <h3 class="font-bold text-sm text-slate-900 truncate" title="${co.name}">${co.name}</h3>
                 ${co.website ? `
-                  <a href="${co.website.startsWith('http') ? co.website : 'https://' + co.website}" target="_blank" class="text-[11px] text-teal-700 hover:underline mt-0.5 inline-block truncate max-w-[200px]">
-                    ${co.website.replace('https://', '').replace('http://', '').replace(/\/$/, '')} ↗
+                  <a href="${co.website.startsWith('http') ? co.website : 'https://' + co.website}" target="_blank" onclick="event.stopPropagation()" class="text-[11px] text-teal-700 hover:underline mt-0.5 inline-block truncate max-w-[200px]">
+                    ${co.website.replace('https://', '').replace('http://', '').replace(/\/$/, '')} &nearr;
                   </a>
-                ` : `<div class="text-[11px] text-slate-400 mt-0.5">No website registered</div>`}
+                ` : `<div class="text-[11px] text-slate-400 mt-0.5">${co.domain || 'Click to view details & docs'}</div>`}
               </div>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${sectorColor} shrink-0">
                 ${sectorBadge}
@@ -1417,14 +1671,15 @@ const App = {
 
           <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <div class="flex items-center space-x-3 text-[11px] text-slate-500">
-              <span><strong>${lContacts.length}</strong> Contacts</span>
+              <span><strong>${contactCount}</strong> Contacts</span>
               <span>•</span>
-              <span><strong>${lDeals.length}</strong> Initiatives</span>
+              <span><strong>${dealCount}</strong> Initiatives</span>
             </div>
             <div class="flex items-center space-x-1.5">
-              <span class="text-[10px] text-slate-400" title="Account Lead: ${owner.name}">${owner.name}</span>
+              ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
+              <span class="text-[10px] text-slate-500" title="Account Lead: ${owner.name}">${owner.name}</span>
               ${!isMember ? `
-                <button type="button" onclick="App.deleteCompany('${co.id}')" title="Delete Organization" class="text-slate-300 hover:text-rose-600 p-1 transition">
+                <button type="button" onclick="event.stopPropagation(); App.deleteCompany('${co.id}')" title="Delete Organization" class="text-slate-300 hover:text-rose-600 p-1 transition">
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
               ` : ''}
@@ -2743,6 +2998,534 @@ const App = {
     }
   },
 
+  // ========================================================
+  // DOCUMENTS SHARING & UPLOAD MODULE
+  // ========================================================
+  renderDocumentsListHtml(docs) {
+    if (!docs || docs.length === 0) {
+      return `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No documents or links shared yet.</div>`;
+    }
+    return `
+      <div class="space-y-2.5">
+        ${docs.map(doc => {
+          const isUpload = doc.source_type === 'upload';
+          const sizeLabel = doc.file_size ? `${Math.max(1, Math.round(doc.file_size / 1024))} KB` : '';
+          const openUrl = isUpload ? API.getDocumentDownloadUrl(doc.id, true) : doc.file_url;
+          const dlUrl = isUpload ? API.getDocumentDownloadUrl(doc.id, false) : doc.file_url;
+          return `
+            <div class="p-3 bg-white border border-slate-200 rounded-xl flex items-start justify-between gap-3 hover:border-teal-300 transition">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${doc.doc_type || 'Document'}</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${isUpload ? 'Uploaded File' : 'Cloud Link'}${sizeLabel ? ' • ' + sizeLabel : ''}</span>
+                </div>
+                <div class="font-bold text-slate-900 text-xs truncate">${doc.title}</div>
+                ${doc.description ? `<p class="text-[11px] text-slate-500">${doc.description}</p>` : ''}
+                <div class="text-[10px] text-slate-400">
+                  Shared by ${doc.owner_name || 'Team Member'} ${doc.file_name ? `• ${doc.file_name}` : ''}
+                </div>
+              </div>
+              <div class="flex items-center space-x-1.5 shrink-0">
+                ${openUrl ? `<a href="${openUrl}" target="_blank" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">Open</a>` : ''}
+                ${isUpload && dlUrl ? `<a href="${dlUrl}" download class="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 font-semibold rounded-lg text-[11px] transition">Download</a>` : ''}
+                <button type="button" onclick="App.deleteDocumentRecord('${doc.id}')" title="Delete Document" class="p-1 text-slate-300 hover:text-rose-600 transition">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  openAddDocumentModal(ctx = {}) {
+    document.getElementById('doc-ctx-deal-id').value = ctx.dealId || '';
+    document.getElementById('doc-ctx-company-id').value = ctx.companyId || '';
+    document.getElementById('doc-ctx-contact-id').value = ctx.contactId || '';
+    document.getElementById('doc-title-input').value = '';
+    document.getElementById('doc-url-input').value = '';
+    document.getElementById('doc-desc-input').value = '';
+    const fileEl = document.getElementById('doc-file-input');
+    if (fileEl) fileEl.value = '';
+    this.setDocSourceMode('link');
+    document.getElementById('modal-add-document')?.classList.remove('hidden');
+  },
+
+  closeAddDocumentModal() {
+    document.getElementById('modal-add-document')?.classList.add('hidden');
+  },
+
+  setDocSourceMode(mode) {
+    this.docSourceMode = mode;
+    const isUpload = mode === 'upload';
+    const linkBtn = document.getElementById('btn-doc-mode-link');
+    const upBtn = document.getElementById('btn-doc-mode-upload');
+    if (linkBtn && upBtn) {
+      linkBtn.className = !isUpload ? 'h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition' : 'h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
+      upBtn.className = isUpload ? 'h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition' : 'h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
+    }
+    document.getElementById('doc-link-group')?.classList.toggle('hidden', isUpload);
+    document.getElementById('doc-upload-group')?.classList.toggle('hidden', !isUpload);
+  },
+
+  _readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read file'));
+      reader.readAsDataURL(file);
+    });
+  },
+
+  async submitAddDocument() {
+    const title = document.getElementById('doc-title-input')?.value?.trim();
+    const docType = document.getElementById('doc-type-select')?.value || 'Proposal / Deck';
+    const description = document.getElementById('doc-desc-input')?.value?.trim() || null;
+    const dealId = document.getElementById('doc-ctx-deal-id')?.value || null;
+    const companyId = document.getElementById('doc-ctx-company-id')?.value || null;
+    const contactId = document.getElementById('doc-ctx-contact-id')?.value || null;
+
+    if (!title) return;
+    const mode = this.docSourceMode || 'link';
+    const payload = {
+      title,
+      doc_type: docType,
+      source_type: mode,
+      description,
+      deal_id: dealId,
+      company_id: companyId,
+      contact_id: contactId
+    };
+
+    const btn = document.getElementById('btn-save-doc');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
+    try {
+      if (mode === 'upload') {
+        const fileEl = document.getElementById('doc-file-input');
+        const file = fileEl?.files?.[0];
+        if (!file) {
+          this.showToast('Please select a file to upload', null, true);
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          this.showToast('File size exceeds 5 MB limit', null, true);
+          return;
+        }
+        const dataUri = await this._readFileAsBase64(file);
+        payload.file_name = file.name;
+        payload.mime_type = file.type || 'application/octet-stream';
+        payload.file_size = file.size;
+        payload.content_b64 = dataUri;
+      } else {
+        const url = document.getElementById('doc-url-input')?.value?.trim();
+        if (!url) {
+          this.showToast('Please enter a valid document URL', null, true);
+          return;
+        }
+        payload.file_url = url;
+      }
+
+      await API.createDocument(payload);
+      this.closeAddDocumentModal();
+      this.showToast(`Document "${title}" saved`);
+      if (this.activeRecordId) {
+        await this.setRecordTab('documents');
+      }
+    } catch (e) {
+      this.showToast(`Failed to save document: ${e.message}`, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save Document'; }
+    }
+  },
+
+  async deleteDocumentRecord(docId) {
+    try {
+      await API.deleteDocument(docId);
+      this.showToast('Document removed');
+      if (this.activeRecordId) {
+        await this.setRecordTab('documents');
+      }
+    } catch (e) {
+      this.showToast(`Could not delete document: ${e.message}`, null, true);
+    }
+  },
+
+  // ========================================================
+  // HUBSPOT-STYLE EMAILS & INBOUND CONVERSATIONS MODULE
+  // ========================================================
+  renderEmailCardHtml(em) {
+    const isInbound = em.direction === 'inbound';
+    const badgeClass = isInbound
+      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+      : 'bg-blue-50 text-blue-700 border-blue-200';
+    const dirLabel = isInbound ? 'Inbound Reply' : (em.status === 'sent' ? 'Sent via Email' : 'Logged Outbound');
+    const toText = Array.isArray(em.to_emails) ? em.to_emails.join(', ') : (em.to_emails || '');
+
+    return `
+      <div class="p-4 bg-white rounded-xl border border-slate-200 space-y-2 hover:border-teal-300 transition">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-slate-900 text-xs truncate">${em.subject || '(no subject)'}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 truncate">
+              <span class="font-semibold text-slate-700">${em.from_name || em.from_email}</span> &lt;${em.from_email}&gt; &rarr; ${toText}
+            </div>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${badgeClass}">${dirLabel}</span>
+        </div>
+        <div class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50/70 p-3 rounded-lg border border-slate-100">${em.body_text || em.snippet || ''}</div>
+        <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1">
+          <span>${String(em.sent_at || '').slice(0, 16).replace('T', ' ')}</span>
+          <button onclick="App.openComposeEmailModal({ dealId: '${em.deal_id || ''}', companyId: '${em.company_id || ''}', contactId: '${em.contact_id || ''}', threadId: '${em.thread_id}', inReplyTo: '${em.message_id || ''}', toEmail: '${isInbound ? em.from_email : toText}', subject: '${String(em.subject || '').replace(/'/g, "\\'")}' })" class="text-teal-700 font-semibold hover:underline">Reply in Thread</button>
+        </div>
+      </div>
+    `;
+  },
+
+  setEmailFilter(filter) {
+    this.emailFilter = filter;
+    ['all', 'inbound', 'outbound', 'unmatched'].forEach(f => {
+      const btn = document.getElementById('em-filter-' + f);
+      if (btn) {
+        btn.className = f === filter
+          ? 'h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition'
+          : 'h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
+      }
+    });
+    this.renderEmailsView();
+  },
+
+  renderEmailsView() {
+    const listEl = document.getElementById('email-thread-list');
+    const detailEl = document.getElementById('email-thread-detail');
+    const connBadge = document.getElementById('email-connection-badge');
+    const sidebarCount = document.getElementById('sidebar-email-count');
+
+    const emails = this.emails || [];
+    if (sidebarCount) {
+      const unreadOrInbound = emails.filter(e => e.direction === 'inbound' && !e.is_read).length;
+      if (unreadOrInbound > 0) {
+        sidebarCount.textContent = unreadOrInbound;
+        sidebarCount.classList.remove('hidden');
+      } else if (emails.length > 0) {
+        sidebarCount.textContent = emails.length;
+        sidebarCount.classList.remove('hidden');
+      } else {
+        sidebarCount.classList.add('hidden');
+      }
+    }
+
+    if (connBadge) {
+      if (this.emailAccount && this.emailAccount.email_address) {
+        connBadge.textContent = `Connected: ${this.emailAccount.email_address}`;
+        connBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+      } else {
+        connBadge.textContent = 'Mailbox Not Connected';
+        connBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200';
+      }
+    }
+
+    if (!listEl || !detailEl) return;
+
+    const filter = this.emailFilter || 'all';
+    const q = (document.getElementById('email-search-input')?.value || '').trim().toLowerCase();
+
+    let filtered = emails;
+    if (filter === 'inbound') filtered = filtered.filter(e => e.direction === 'inbound');
+    else if (filter === 'outbound') filtered = filtered.filter(e => e.direction === 'outbound');
+    else if (filter === 'unmatched') filtered = filtered.filter(e => !e.contact_id && !e.company_id);
+
+    if (q) {
+      filtered = filtered.filter(e =>
+        (e.subject || '').toLowerCase().includes(q) ||
+        (e.from_email || '').toLowerCase().includes(q) ||
+        (e.from_name || '').toLowerCase().includes(q) ||
+        (e.company_name || '').toLowerCase().includes(q) ||
+        (e.snippet || '').toLowerCase().includes(q)
+      );
+    }
+
+    // Group into HubSpot-style conversation threads
+    const threadMap = new Map();
+    filtered.forEach(em => {
+      const tid = em.thread_id || em.id;
+      if (!threadMap.has(tid)) threadMap.set(tid, []);
+      threadMap.get(tid).push(em);
+    });
+    const threads = Array.from(threadMap.entries()).map(([tid, msgs]) => {
+      msgs.sort((a, b) => String(a.sent_at || '').localeCompare(String(b.sent_at || '')));
+      return { threadId: tid, messages: msgs, latest: msgs[msgs.length - 1] };
+    }).sort((a, b) => String(b.latest.sent_at || '').localeCompare(String(a.latest.sent_at || '')));
+
+    if (threads.length === 0) {
+      listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">No email conversations yet.<br/><span class="text-[11px]">Connect Gmail or send an outreach email to start tracking prospect threads.</span></div>`;
+      detailEl.innerHTML = `
+        <div class="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center border border-teal-100">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          </div>
+          <h3 class="font-bold text-sm text-slate-900">HubSpot-Style Conversations Inbox</h3>
+          <p class="text-xs text-slate-500">Connect your Gmail / Workspace App Password or point inbound email forwarding to your CRM webhook. Replies from prospects automatically attach to matching Contacts, Partner Organizations, and Initiatives.</p>
+          <div class="flex items-center space-x-2 pt-2">
+            <button onclick="App.openEmailConnectModal()" class="px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50">Connect Gmail / Webhook</button>
+            <button onclick="App.openComposeEmailModal()" class="px-3.5 py-2 bg-teal-700 rounded-lg text-xs font-semibold text-white hover:bg-teal-800">+ Compose First Email</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (!this.selectedEmailThreadId || !threadMap.has(this.selectedEmailThreadId)) {
+      this.selectedEmailThreadId = threads[0].threadId;
+    }
+
+    listEl.innerHTML = threads.map(th => {
+      const em = th.latest;
+      const isSelected = th.threadId === this.selectedEmailThreadId;
+      const ctxTag = em.company_name || em.contact_name?.trim() || 'Unmatched Prospect';
+      const isUnmatched = !em.company_id && !em.contact_id;
+      return `
+        <div onclick="App.selectEmailThread('${th.threadId}')" class="p-4 cursor-pointer transition ${isSelected ? 'bg-teal-50/70 border-l-4 border-teal-600' : 'hover:bg-slate-50'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-xs text-slate-900 truncate">${em.from_name || em.from_email}</span>
+            <span class="text-[10px] text-slate-400 shrink-0">${String(em.sent_at || '').slice(5, 16).replace('T', ' ')}</span>
+          </div>
+          <div class="text-xs font-semibold text-slate-800 truncate mt-0.5">${em.subject || '(no subject)'}</div>
+          <div class="text-[11px] text-slate-500 truncate mt-0.5">${em.snippet || ''}</div>
+          <div class="flex items-center justify-between mt-2">
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${isUnmatched ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-700'}">${ctxTag}</span>
+            <span class="text-[10px] text-slate-400">${th.messages.length} msg${th.messages.length > 1 ? 's' : ''}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const activeThread = threads.find(t => t.threadId === this.selectedEmailThreadId) || threads[0];
+    const head = activeThread.latest;
+    const replyToAddr = head.direction === 'inbound'
+      ? head.from_email
+      : (Array.isArray(head.to_emails) ? head.to_emails[0] : '');
+
+    detailEl.innerHTML = `
+      <div class="max-w-3xl space-y-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="font-bold text-sm text-slate-900">${head.subject || '(no subject)'}</h3>
+            <div class="text-[11px] text-slate-500 mt-1 flex items-center flex-wrap gap-2">
+              ${head.company_id ? `<button onclick="App.openCompanyDetail('${head.company_id}')" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded font-semibold hover:underline">Org: ${head.company_name || 'Open'}</button>` : ''}
+              ${head.contact_id ? `<button onclick="App.openContactDetail('${head.contact_id}')" class="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded font-semibold hover:underline">Contact: ${head.contact_name || 'Open'}</button>` : ''}
+              ${head.deal_id ? `<button onclick="App.openRecordDetail('${head.deal_id}')" class="px-2 py-0.5 bg-teal-50 text-teal-800 rounded font-semibold hover:underline">Initiative: ${head.deal_title || 'Open'}</button>` : ''}
+              ${!head.company_id && !head.deal_id ? `<span class="px-2 py-0.5 bg-amber-50 text-amber-800 rounded font-semibold border border-amber-200">Unmatched Prospect — Link Below</span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center space-x-2 shrink-0">
+            <select onchange="App.quickLinkEmailDeal('${head.id}', this.value)" class="crm-select">
+              <option value="">Link to Initiative...</option>
+              ${(this.allDeals || this.deals).map(d => `<option value="${d.id}" ${d.id === head.deal_id ? 'selected' : ''}>${d.title}</option>`).join('')}
+            </select>
+            <button onclick="App.openComposeEmailModal({ dealId: '${head.deal_id || ''}', companyId: '${head.company_id || ''}', contactId: '${head.contact_id || ''}', threadId: '${activeThread.threadId}', inReplyTo: '${head.message_id || ''}', toEmail: '${replyToAddr}', subject: '${String(head.subject || '').replace(/'/g, "\\'")}' })" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs transition">Reply</button>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          ${activeThread.messages.map(m => this.renderEmailCardHtml(m)).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  selectEmailThread(threadId) {
+    this.selectedEmailThreadId = threadId;
+    this.renderEmailsView();
+  },
+
+  async quickLinkEmailDeal(emailId, dealId) {
+    if (!dealId) return;
+    const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+    const deal = dealsPool.find(d => d.id === dealId);
+    try {
+      await API.linkEmail(emailId, {
+        deal_id: dealId,
+        company_id: deal?.company_id || null,
+        contact_id: deal?.contact_id || null
+      });
+      this.emails = await API.getEmails({ limit: 150 });
+      this.renderEmailsView();
+      this.showToast('Conversation linked to Initiative');
+    } catch (e) {
+      this.showToast(`Could not link conversation: ${e.message}`, null, true);
+    }
+  },
+
+  openEmailConnectModal() {
+    if (this.emailAccount && this.emailAccount.email_address) {
+      document.getElementById('ec-email').value = this.emailAccount.email_address;
+      document.getElementById('ec-display').value = this.emailAccount.display_name || '';
+      document.getElementById('ec-imap-host').value = this.emailAccount.imap_host || 'imap.gmail.com';
+      document.getElementById('ec-imap-port').value = this.emailAccount.imap_port || 993;
+      document.getElementById('ec-smtp-port').value = this.emailAccount.smtp_port || 465;
+    } else if (this.currentUser) {
+      document.getElementById('ec-email').value = this.currentUser.email || '';
+      document.getElementById('ec-display').value = this.currentUser.name || '';
+    }
+    const whEl = document.getElementById('ec-webhook-url');
+    if (whEl) whEl.textContent = `POST ${window.location.origin}/api/emails/inbound-webhook`;
+    document.getElementById('modal-email-connect')?.classList.remove('hidden');
+  },
+
+  closeEmailConnectModal() {
+    document.getElementById('modal-email-connect')?.classList.add('hidden');
+  },
+
+  async submitEmailConnect() {
+    const emailAddr = document.getElementById('ec-email')?.value?.trim();
+    const displayName = document.getElementById('ec-display')?.value?.trim();
+    const appPassword = document.getElementById('ec-password')?.value?.trim();
+    const imapHost = document.getElementById('ec-imap-host')?.value?.trim() || 'imap.gmail.com';
+    const imapPort = parseInt(document.getElementById('ec-imap-port')?.value || '993', 10);
+    const smtpPort = parseInt(document.getElementById('ec-smtp-port')?.value || '465', 10);
+
+    if (!emailAddr) return;
+    const btn = document.getElementById('btn-save-email-connect');
+    if (btn) { btn.disabled = true; btn.textContent = 'Connecting...'; }
+
+    try {
+      await API.connectEmailAccount({
+        email_address: emailAddr,
+        display_name: displayName,
+        imap_host: imapHost,
+        imap_port: imapPort,
+        smtp_host: 'smtp.gmail.com',
+        smtp_port: smtpPort,
+        app_password: appPassword || null
+      });
+      this.emailAccount = await API.getEmailAccount();
+      this.closeEmailConnectModal();
+      this.renderEmailsView();
+      this.showToast(`Mailbox connected (${emailAddr})`);
+    } catch (e) {
+      this.showToast(`Connection error: ${e.message}`, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save Mailbox Settings'; }
+    }
+  },
+
+  async syncEmailsNow() {
+    const btn = document.getElementById('btn-sync-emails');
+    if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
+    try {
+      const res = await API.syncEmails(25);
+      this.emails = await API.getEmails({ limit: 150 });
+      this.renderEmailsView();
+      this.showToast(`Synced inbox: scanned ${res.scanned}, imported ${res.imported} new email(s)`);
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Sync Inbox'; }
+    }
+  },
+
+  async openComposeEmailModal(ctx = {}) {
+    document.getElementById('em-ctx-deal-id').value = ctx.dealId || '';
+    document.getElementById('em-ctx-company-id').value = ctx.companyId || '';
+    document.getElementById('em-ctx-contact-id').value = ctx.contactId || '';
+    document.getElementById('em-ctx-thread-id').value = ctx.threadId || '';
+    document.getElementById('em-ctx-in-reply-to').value = ctx.inReplyTo || '';
+    document.getElementById('em-to-input').value = ctx.toEmail || '';
+    document.getElementById('em-cc-input').value = '';
+    const subj = ctx.subject
+      ? (ctx.subject.toLowerCase().startsWith('re:') ? ctx.subject : `Re: ${ctx.subject}`)
+      : '';
+    document.getElementById('em-subject-input').value = subj;
+    document.getElementById('em-body-input').value = '';
+
+    const docsListEl = document.getElementById('em-attach-docs-list');
+    if (docsListEl) {
+      docsListEl.innerHTML = 'Loading available CRM documents...';
+      try {
+        const docs = await API.getDocuments({
+          deal_id: ctx.dealId || '',
+          company_id: ctx.companyId || ''
+        });
+        if (!docs || docs.length === 0) {
+          docsListEl.innerHTML = `<span class="text-slate-400">No documents attached to this record yet. Upload under the Documents tab.</span>`;
+        } else {
+          docsListEl.innerHTML = docs.map(d => `
+            <label class="flex items-center space-x-2 cursor-pointer text-slate-700 hover:text-slate-900">
+              <input type="checkbox" name="em-doc-attach" value="${d.id}" class="rounded border-slate-300 text-teal-600" />
+              <span class="truncate font-medium">${d.title}</span>
+              <span class="text-[10px] text-slate-400">(${d.source_type === 'upload' ? 'Attachment' : 'Cloud Link'})</span>
+            </label>
+          `).join('');
+        }
+      } catch {
+        docsListEl.innerHTML = `<span class="text-slate-400">Could not load CRM documents.</span>`;
+      }
+    }
+
+    document.getElementById('modal-compose-email')?.classList.remove('hidden');
+  },
+
+  closeComposeEmailModal() {
+    document.getElementById('modal-compose-email')?.classList.add('hidden');
+  },
+
+  async generateEmailAiDraft() {
+    const contactId = document.getElementById('em-ctx-contact-id')?.value || (this.contacts[0]?.id || 'direct');
+    const dealId = document.getElementById('em-ctx-deal-id')?.value || null;
+    try {
+      const res = await API.aiDraftOutreach(contactId, dealId, 'Email', 'Warm NGO CSR Partnership');
+      if (res?.subject) document.getElementById('em-subject-input').value = res.subject;
+      if (res?.draft) document.getElementById('em-body-input').value = res.draft;
+      this.showToast('AI draft generated');
+    } catch (e) {
+      this.showToast(`AI Draft error: ${e.message}`, null, true);
+    }
+  },
+
+  async submitComposeEmail() {
+    const toRaw = document.getElementById('em-to-input')?.value || '';
+    const ccRaw = document.getElementById('em-cc-input')?.value || '';
+    const subject = document.getElementById('em-subject-input')?.value?.trim() || '(no subject)';
+    const bodyText = document.getElementById('em-body-input')?.value?.trim() || '';
+    const mode = document.getElementById('em-delivery-mode')?.value || 'auto';
+
+    const toEmails = toRaw.split(',').map(s => s.trim()).filter(Boolean);
+    const ccEmails = ccRaw.split(',').map(s => s.trim()).filter(Boolean);
+    const docIds = Array.from(document.querySelectorAll('input[name="em-doc-attach"]:checked')).map(el => el.value);
+
+    const btn = document.getElementById('btn-send-email');
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+
+    try {
+      const res = await API.sendEmail({
+        to_emails: toEmails,
+        cc_emails: ccEmails,
+        subject,
+        body_text: bodyText,
+        deal_id: document.getElementById('em-ctx-deal-id')?.value || null,
+        company_id: document.getElementById('em-ctx-company-id')?.value || null,
+        contact_id: document.getElementById('em-ctx-contact-id')?.value || null,
+        thread_id: document.getElementById('em-ctx-thread-id')?.value || null,
+        in_reply_to: document.getElementById('em-ctx-in-reply-to')?.value || null,
+        attachment_doc_ids: docIds,
+        delivery_mode: mode
+      });
+      this.closeComposeEmailModal();
+      this.emails = await API.getEmails({ limit: 150 });
+      this.renderEmailsView();
+      if (this.activeRecordId) {
+        await this.setRecordTab('emails');
+      }
+      this.showToast(res.status === 'sent' ? 'Email sent via SMTP & logged to CRM' : 'Email logged to CRM thread');
+    } catch (e) {
+      this.showToast(`Email failed: ${e.message}`, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Send Email'; }
+    }
+  },
+
   openCmdK() {
     document.getElementById('modal-cmdk').classList.remove('hidden');
     document.getElementById('cmdk-input').focus();
@@ -2766,7 +3549,12 @@ const App = {
     this.contacts.forEach(c => {
       const name = this.formatContactName(c);
       if (name.toLowerCase().includes(q) || (c.email && c.email.toLowerCase().includes(q))) {
-        matches.push({ type: 'Contact', title: name, sub: c.email || '', action: () => { App.closeCmdK(); App.navigate('contacts'); } });
+        matches.push({ type: 'Contact', title: name, sub: c.email || '', action: () => { App.closeCmdK(); App.openContactDetail(c.id); } });
+      }
+    });
+    this.companies.forEach(co => {
+      if (co.name.toLowerCase().includes(q)) {
+        matches.push({ type: 'Partner Org', title: co.name, sub: co.industry || 'Organization', action: () => { App.closeCmdK(); App.openCompanyDetail(co.id); } });
       }
     });
 
@@ -2808,6 +3596,9 @@ const App = {
         this.closeWonModal();
         this.closeLostModal();
         this.closeOutreachModal();
+        this.closeAddDocumentModal();
+        this.closeComposeEmailModal();
+        this.closeEmailConnectModal();
         this.toggleUserMenu(false);
         this.toggleNotifications(false);
         this.toggleQuickCreate(false);

@@ -232,6 +232,18 @@
             <span class="w-2 h-2 rounded-full bg-rose-500 inline-block mr-1"></span>
           </button>
 
+          <!-- Inbox & Emails (HubSpot-style Conversations) -->
+          <button onclick="App.navigate('emails')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="emails">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="20" height="16" x="2" y="4" rx="2"/>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+              </svg>
+              <span>Inbox / Emails</span>
+            </div>
+            <span id="sidebar-email-count" class="hidden text-[10px] font-bold bg-teal-50 text-teal-700 px-1.5 py-0.5 rounded-full">0</span>
+          </button>
+
           <!-- Reports -->
           <button onclick="App.navigate('reports')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="reports">
             <div class="flex items-center space-x-2.5">
@@ -512,6 +524,47 @@
           <div id="activities-content" class="flex-1 overflow-y-auto p-6 space-y-2.5"></div>
         </section>
 
+        <!-- EMAILS & CONVERSATIONS INBOX VIEW (HUBSPOT-STYLE) -->
+        <section id="view-emails" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-slate-50">
+          <div class="border-b border-slate-200 px-6 py-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+            <div>
+              <div class="flex items-center space-x-2">
+                <h2 class="font-bold text-sm text-slate-900">Partner Conversations & Email Inbox</h2>
+                <span id="email-connection-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">Checking mailbox...</span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Two-way prospect emails auto-matched to Contacts, Partner Organizations &amp; Initiatives</p>
+            </div>
+            <div class="flex items-center space-x-2 flex-wrap gap-y-2">
+              <button type="button" onclick="App.openEmailConnectModal()" class="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold rounded-lg text-xs transition flex items-center space-x-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Connect Gmail / Inbound</span>
+              </button>
+              <button type="button" onclick="App.syncEmailsNow()" id="btn-sync-emails" class="px-3 py-1.5 bg-white hover:bg-slate-50 text-teal-800 border border-teal-200 font-semibold rounded-lg text-xs transition flex items-center space-x-1.5">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                <span>Sync Inbox</span>
+              </button>
+              <button type="button" onclick="App.openComposeEmailModal()" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs transition flex items-center space-x-1.5">
+                <span>+ Compose Email</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="px-6 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap shrink-0">
+            <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+              <button type="button" onclick="App.setEmailFilter('all')" id="em-filter-all" class="h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition">All Threads</button>
+              <button type="button" onclick="App.setEmailFilter('inbound')" id="em-filter-inbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Inbound Replies</button>
+              <button type="button" onclick="App.setEmailFilter('outbound')" id="em-filter-outbound" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Sent</button>
+              <button type="button" onclick="App.setEmailFilter('unmatched')" id="em-filter-unmatched" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Unmatched Prospects</button>
+            </div>
+            <input type="text" id="email-search-input" oninput="App.renderEmailsView()" placeholder="Filter threads by prospect, subject, or partner..." class="w-64 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-teal-600 focus:bg-white" />
+          </div>
+
+          <div class="flex-1 flex overflow-hidden">
+            <div id="email-thread-list" class="w-full md:w-96 border-r border-slate-200 bg-white overflow-y-auto divide-y divide-slate-100"></div>
+            <div id="email-thread-detail" class="hidden md:flex flex-1 flex-col bg-slate-50 overflow-y-auto p-6"></div>
+          </div>
+        </section>
+
         <!-- REPORTS VIEW (SAMA OUTREACH HUB: ADVANCED TELEMETRY & ANALYTICS) -->
         <!-- REPORTS VIEW (ZOHO BIGIN CRM ANALYTICS & REPORTS) -->
         <section id="view-reports" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
@@ -731,21 +784,24 @@
         <button onclick="App.closeRecordDetail()" class="p-1 hover:bg-slate-200 rounded font-bold text-base leading-none text-slate-500 hover:text-slate-700">×</button>
       </div>
       <div class="p-5 border-b border-slate-200 space-y-3 bg-white">
-        <div class="flex items-start justify-between">
-          <div>
-            <h1 id="slideover-title" class="text-base font-bold text-slate-900">Initiative Title</h1>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h1 id="slideover-title" class="text-base font-bold text-slate-900 truncate">Initiative Title</h1>
             <p id="slideover-meta" class="text-xs text-slate-500 mt-0.5">Meta</p>
           </div>
-          <div class="text-right">
+          <div class="text-right shrink-0">
             <span id="slideover-amount" class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg border border-teal-200">Outreach Lead</span>
             <div id="slideover-closing" class="text-[11px] text-slate-400 mt-1">Target</div>
           </div>
         </div>
+        <div id="slideover-actions" class="flex items-center flex-wrap gap-2"></div>
         <div id="slideover-chevrons" class="flex items-center space-x-1 overflow-x-auto py-1"></div>
       </div>
-      <div class="h-10 border-b border-slate-200 px-4 flex items-center space-x-4 shrink-0 text-xs font-semibold bg-slate-50">
-        <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700">Timeline</button>
-        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500">Outreach Touch History</button>
+      <div class="h-10 border-b border-slate-200 px-4 flex items-center space-x-5 shrink-0 text-xs font-semibold bg-slate-50 overflow-x-auto">
+        <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700 whitespace-nowrap">Overview &amp; Timeline</button>
+        <button onclick="App.setRecordTab('emails')" id="btn-tab-emails" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Emails</button>
+        <button onclick="App.setRecordTab('documents')" id="btn-tab-documents" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Documents</button>
+        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Outreach Touch History</button>
       </div>
       <div id="slideover-tab-content" class="flex-1 overflow-y-auto p-5"></div>
     </div>
@@ -1356,6 +1412,189 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
               <span>Feed to CRM</span>
             </button>
           </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / SHARE DOCUMENT -->
+  <div id="modal-add-document" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Share or Upload Document</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Attach proposals, MoUs, appreciation letters, or Google Drive links</p>
+        </div>
+        <button onclick="App.closeAddDocumentModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitAddDocument();" class="space-y-3.5">
+        <input type="hidden" id="doc-ctx-deal-id" />
+        <input type="hidden" id="doc-ctx-company-id" />
+        <input type="hidden" id="doc-ctx-contact-id" />
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Document Title <span class="text-red-500">*</span></label>
+            <input type="text" id="doc-title-input" required placeholder="e.g. Q4 CSR Laptop Proposal" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Document Type</label>
+            <select id="doc-type-select" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white focus:outline-none focus:border-teal-600">
+              <option value="Proposal / Deck">Proposal / Deck</option>
+              <option value="MoU / Agreement">MoU / Agreement</option>
+              <option value="Appreciation Letter">Appreciation Letter</option>
+              <option value="Compliance / 80G / 12A">Compliance / 80G / 12A</option>
+              <option value="Impact Report">Impact Report</option>
+              <option value="Meeting Brief">Meeting Brief</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+          <button type="button" onclick="App.setDocSourceMode('link')" id="btn-doc-mode-link" class="h-7 px-3 rounded-md font-semibold bg-white text-teal-800 shadow-xs transition">Share Cloud Link</button>
+          <button type="button" onclick="App.setDocSourceMode('upload')" id="btn-doc-mode-upload" class="h-7 px-3 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Upload File (PDF / Doc &le; 5MB)</button>
+        </div>
+
+        <div id="doc-link-group">
+          <label class="block font-semibold text-slate-700 mb-1">Document URL (Google Drive / Docs / Canva / Notion)</label>
+          <input type="url" id="doc-url-input" placeholder="https://drive.google.com/file/d/..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div id="doc-upload-group" class="hidden">
+          <label class="block font-semibold text-slate-700 mb-1">Choose File (PDF, DOCX, PPTX, PNG/JPG &le; 5 MB)</label>
+          <input type="file" id="doc-file-input" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-slate-50" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Notes / Sharing Context</label>
+          <textarea id="doc-desc-input" rows="2" placeholder="Optional context (e.g. Sent to CSR committee ahead of budget review)" class="w-full border border-slate-300 rounded-lg p-2.5 text-xs focus:outline-none focus:border-teal-600"></textarea>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeAddDocumentModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" id="btn-save-doc" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Save Document</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: COMPOSE / REPLY EMAIL -->
+  <div id="modal-compose-email" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 text-xs">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Compose / Send CRM Email</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Threaded email logged directly on Partner Organization, Contact &amp; Initiative</p>
+        </div>
+        <button onclick="App.closeComposeEmailModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitComposeEmail();" class="space-y-3">
+        <input type="hidden" id="em-ctx-deal-id" />
+        <input type="hidden" id="em-ctx-company-id" />
+        <input type="hidden" id="em-ctx-contact-id" />
+        <input type="hidden" id="em-ctx-thread-id" />
+        <input type="hidden" id="em-ctx-in-reply-to" />
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">To (Recipient Email) <span class="text-red-500">*</span></label>
+            <input type="text" id="em-to-input" required placeholder="csr.lead@company.com" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Cc (Optional)</label>
+            <input type="text" id="em-cc-input" placeholder="ganesh@thesama.in" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-semibold text-slate-700">Subject <span class="text-red-500">*</span></label>
+            <button type="button" onclick="App.generateEmailAiDraft()" class="text-[11px] font-semibold text-teal-700 hover:underline">Draft with Gemini AI</button>
+          </div>
+          <input type="text" id="em-subject-input" required placeholder="Partnership Opportunity — Digital Literacy & Hardware Drive" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Message Body <span class="text-red-500">*</span></label>
+          <textarea id="em-body-input" rows="6" required placeholder="Write your outreach email..." class="w-full border border-slate-300 rounded-lg p-3 text-xs focus:outline-none focus:border-teal-600"></textarea>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Attach CRM Documents (Optional)</label>
+          <div id="em-attach-docs-list" class="max-h-24 overflow-y-auto border border-slate-200 rounded-lg p-2 bg-slate-50 space-y-1 text-[11px] text-slate-500"></div>
+        </div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+          <select id="em-delivery-mode" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white font-medium text-slate-700">
+            <option value="auto">Auto (Send via Connected Gmail SMTP or Log)</option>
+            <option value="smtp">Send Live via Connected Gmail SMTP</option>
+            <option value="log_only">Log CRM Email Thread Only</option>
+          </select>
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="App.closeComposeEmailModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+            <button type="submit" id="btn-send-email" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Send Email</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONNECT GMAIL IMAP/SMTP & HUBSPOT-STYLE INBOUND WEBHOOK -->
+  <div id="modal-email-connect" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 text-xs max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Connect Team Email &amp; Inbound Conversations</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Two-way Gmail/Workspace sync (like HubSpot Personal Inbox) + Inbound Webhook Bridge</p>
+        </div>
+        <button onclick="App.closeEmailConnectModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.submitEmailConnect();" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Workspace / Gmail Address *</label>
+            <input type="email" id="ec-email" required placeholder="ganesh@thesama.in" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Sender Display Name</label>
+            <input type="text" id="ec-display" placeholder="Ganesh Pawar (Sama)" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Google App Password (16-character) *</label>
+          <input type="password" id="ec-password" placeholder="Leave blank to keep saved password" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
+          <p class="text-[11px] text-slate-400 mt-1">In Google Account &rarr; Security &rarr; 2-Step Verification &rarr; App Passwords &rarr; generate one for "Sama CRM".</p>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2">
+          <div class="col-span-2">
+            <label class="block font-semibold text-slate-700 mb-1">IMAP Host</label>
+            <input type="text" id="ec-imap-host" value="imap.gmail.com" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">IMAP Port</label>
+            <input type="number" id="ec-imap-port" value="993" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">SMTP Port</label>
+            <input type="number" id="ec-smtp-port" value="465" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs" />
+          </div>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+          <div class="font-semibold text-slate-800">Team Shared Inbound Address Webhook (like HubSpot Conversations Inbox)</div>
+          <p class="text-[11px] text-slate-500">Forward emails from <code class="bg-white px-1 py-0.5 rounded border">partnerships@thesama.in</code>, Resend, SendGrid, or a 10-line Google Apps Script straight into Sama CRM:</p>
+          <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-teal-800 select-all" id="ec-webhook-url">POST /api/emails/inbound-webhook</div>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="App.closeEmailConnectModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" id="btn-save-email-connect" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Save Mailbox Settings</button>
         </div>
       </form>
     </div>

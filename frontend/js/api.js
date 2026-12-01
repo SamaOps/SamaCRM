@@ -190,5 +190,49 @@ const API = {
       method: 'POST',
       body: JSON.stringify({ raw_text: rawText })
     });
+  },
+
+  // Documents & Links
+  getDocuments(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) qs.append(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.req(`/documents${suffix}`);
+  },
+  createDocument(data) {
+    return this.req('/documents', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteDocument(docId) {
+    return this.req(`/documents/${docId}`, { method: 'DELETE' });
+  },
+  getDocumentDownloadUrl(docId, inline = false) {
+    return `${BASE_URL}/documents/${docId}/download${inline ? '?inline=1' : ''}`;
+  },
+
+  // HubSpot-Style Emails & Conversations
+  getEmails(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.req(`/emails${suffix}`);
+  },
+  getEmailAccount() {
+    return this.req('/emails/account');
+  },
+  connectEmailAccount(data) {
+    return this.req('/emails/connect', { method: 'POST', body: JSON.stringify(data) });
+  },
+  syncEmails(limit = 20) {
+    return this.req(`/emails/sync?limit=${limit}`, { method: 'POST' });
+  },
+  sendEmail(data) {
+    return this.req('/emails/send', { method: 'POST', body: JSON.stringify(data) });
+  },
+  linkEmail(emailId, data) {
+    return this.req(`/emails/${emailId}/link`, { method: 'PATCH', body: JSON.stringify(data) });
   }
 };

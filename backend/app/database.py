@@ -174,6 +174,70 @@ def init_db():
                 """)
             except Exception:
                 pass
+            for ddl in [
+                """CREATE TABLE IF NOT EXISTS documents (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    doc_type TEXT DEFAULT 'Proposal / Deck',
+                    source_type TEXT DEFAULT 'link',
+                    file_url TEXT,
+                    file_name TEXT,
+                    mime_type TEXT,
+                    file_size INTEGER DEFAULT 0,
+                    content_b64 TEXT,
+                    description TEXT,
+                    related_type TEXT,
+                    related_id TEXT,
+                    deal_id TEXT REFERENCES deals(id) ON DELETE SET NULL,
+                    company_id TEXT REFERENCES companies(id) ON DELETE SET NULL,
+                    contact_id TEXT REFERENCES contacts(id) ON DELETE SET NULL,
+                    owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );""",
+                """CREATE TABLE IF NOT EXISTS email_accounts (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    email_address TEXT NOT NULL,
+                    display_name TEXT,
+                    provider TEXT DEFAULT 'gmail',
+                    imap_host TEXT DEFAULT 'imap.gmail.com',
+                    imap_port INTEGER DEFAULT 993,
+                    smtp_host TEXT DEFAULT 'smtp.gmail.com',
+                    smtp_port INTEGER DEFAULT 465,
+                    app_password TEXT,
+                    is_active BOOLEAN DEFAULT TRUE,
+                    last_synced_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );""",
+                """CREATE TABLE IF NOT EXISTS emails (
+                    id TEXT PRIMARY KEY,
+                    thread_id TEXT NOT NULL,
+                    message_id TEXT UNIQUE,
+                    in_reply_to TEXT,
+                    direction TEXT NOT NULL DEFAULT 'inbound',
+                    status TEXT DEFAULT 'received',
+                    from_email TEXT NOT NULL,
+                    from_name TEXT,
+                    to_emails TEXT NOT NULL,
+                    cc_emails TEXT,
+                    subject TEXT,
+                    body_text TEXT,
+                    body_html TEXT,
+                    snippet TEXT,
+                    deal_id TEXT REFERENCES deals(id) ON DELETE SET NULL,
+                    company_id TEXT REFERENCES companies(id) ON DELETE SET NULL,
+                    contact_id TEXT REFERENCES contacts(id) ON DELETE SET NULL,
+                    owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    is_read BOOLEAN DEFAULT FALSE,
+                    has_attachments BOOLEAN DEFAULT FALSE,
+                    sent_at TIMESTAMPTZ DEFAULT NOW(),
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );""",
+            ]:
+                try:
+                    conn.execute(ddl)
+                except Exception as e:
+                    print(f"[Supabase Init] Notice creating table: {e}")
         return
 
     Path(settings.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -352,6 +416,67 @@ def init_db():
             sync_status TEXT DEFAULT 'synced',
             raw_summary TEXT,
             synced_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS documents (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            doc_type TEXT DEFAULT 'Proposal / Deck',
+            source_type TEXT DEFAULT 'link',
+            file_url TEXT,
+            file_name TEXT,
+            mime_type TEXT,
+            file_size INTEGER DEFAULT 0,
+            content_b64 TEXT,
+            description TEXT,
+            related_type TEXT,
+            related_id TEXT,
+            deal_id TEXT,
+            company_id TEXT,
+            contact_id TEXT,
+            owner_id TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS email_accounts (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            email_address TEXT NOT NULL,
+            display_name TEXT,
+            provider TEXT DEFAULT 'gmail',
+            imap_host TEXT DEFAULT 'imap.gmail.com',
+            imap_port INTEGER DEFAULT 993,
+            smtp_host TEXT DEFAULT 'smtp.gmail.com',
+            smtp_port INTEGER DEFAULT 465,
+            app_password TEXT,
+            is_active BOOLEAN DEFAULT 1,
+            last_synced_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS emails (
+            id TEXT PRIMARY KEY,
+            thread_id TEXT NOT NULL,
+            message_id TEXT UNIQUE,
+            in_reply_to TEXT,
+            direction TEXT NOT NULL DEFAULT 'inbound',
+            status TEXT DEFAULT 'received',
+            from_email TEXT NOT NULL,
+            from_name TEXT,
+            to_emails TEXT NOT NULL,
+            cc_emails TEXT,
+            subject TEXT,
+            body_text TEXT,
+            body_html TEXT,
+            snippet TEXT,
+            deal_id TEXT,
+            company_id TEXT,
+            contact_id TEXT,
+            owner_id TEXT,
+            is_read BOOLEAN DEFAULT 0,
+            has_attachments BOOLEAN DEFAULT 0,
+            sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         """)
 
