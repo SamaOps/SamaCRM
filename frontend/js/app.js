@@ -3909,31 +3909,80 @@ const App = {
       }
     }
 
+    this._composeFiles = [];
+    const fileInput = document.getElementById('em-file-input');
+    if (fileInput) fileInput.value = '';
+    this.renderComposeFilesChips();
+
     const docsListEl = document.getElementById('em-attach-docs-list');
     if (docsListEl) {
-      docsListEl.innerHTML = 'Loading available CRM documents...';
+      docsListEl.innerHTML = '';
       try {
         const docs = await API.getDocuments({
           deal_id: ctx.dealId || '',
           company_id: ctx.companyId || ''
         });
-        if (!docs || docs.length === 0) {
-          docsListEl.innerHTML = `<span class="text-slate-400">No documents attached to this record yet. Upload under the Documents tab.</span>`;
-        } else {
-          docsListEl.innerHTML = docs.map(d => `
-            <label class="flex items-center space-x-2 cursor-pointer text-slate-700 hover:text-slate-900">
-              <input type="checkbox" name="em-doc-attach" value="${d.id}" class="rounded border-slate-300 text-teal-600" />
-              <span class="truncate font-medium">${d.title}</span>
-              <span class="text-[10px] text-slate-400">(${d.source_type === 'upload' ? 'Attachment' : 'Cloud Link'})</span>
+        const cleanDocs = (docs || []).filter(d => !/^image\d{2,3}\.(png|jpe?g|gif)$/i.test(d.title || d.file_name || ''));
+        if (cleanDocs.length > 0) {
+          docsListEl.innerHTML = `<span class="text-[10px] font-semibold text-slate-400 self-center mr-1">CRM Docs:</span>` + cleanDocs.map(d => `
+            <label class="inline-flex items-center space-x-1.5 px-2.5 py-1 bg-slate-50 hover:bg-teal-50 border border-slate-200 rounded-full cursor-pointer text-[11px] text-slate-700 transition">
+              <input type="checkbox" name="em-doc-attach" value="${d.id}" class="rounded border-slate-300 text-teal-600 focus:ring-0" />
+              <span class="truncate max-w-[180px] font-medium">${this._escapeHtml(d.title)}</span>
             </label>
           `).join('');
         }
       } catch {
-        docsListEl.innerHTML = `<span class="text-slate-400">Could not load CRM documents.</span>`;
+        docsListEl.innerHTML = '';
       }
     }
 
     document.getElementById('modal-compose-email')?.classList.remove('hidden');
+  },
+
+  async onComposeFilePick(input) {
+    const files = Array.from(input?.files || []);
+    for (const f of files) {
+      if (f.size > 5 * 1024 * 1024) {
+        this.showToast(`"${f.name}" exceeds 5 MB limit`, null, true);
+        continue;
+      }
+      try {
+        const dataUri = await this._readFileAsBase64(f);
+        this._composeFiles.push({
+          file_name: f.name,
+          mime_type: f.type || 'application/octet-stream',
+          file_size: f.size,
+          content_b64: dataUri
+        });
+      } catch {
+        this.showToast(`Could not read "${f.name}"`, null, true);
+      }
+    }
+    if (input) input.value = '';
+    this.renderComposeFilesChips();
+  },
+
+  removeComposeFile(idx) {
+    if (Array.isArray(this._composeFiles)) {
+      this._composeFiles.splice(idx, 1);
+      this.renderComposeFilesChips();
+    }
+  },
+
+  renderComposeFilesChips() {
+    const el = document.getElementById('em-selected-files');
+    if (!el) return;
+    const files = this._composeFiles || [];
+    el.innerHTML = files.map((f, idx) => {
+      const kb = Math.max(1, Math.round((f.file_size || 0) / 1024));
+      return `
+        <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 bg-teal-50 text-teal-800 border border-teal-200 rounded-full text-[11px] font-medium">
+          <span class="truncate max-w-[180px]">${this._escapeHtml(f.file_name)}</span>
+          <span class="text-[10px] text-teal-600">(${kb} KB)</span>
+          <button type="button" onclick="App.removeComposeFile(${idx})" class="text-teal-700 hover:text-rose-600 font-bold leading-none ml-0.5">×</button>
+        </span>
+      `;
+    }).join('');
   },
 
   closeComposeEmailModal() {
@@ -4010,6 +4059,11 @@ const App = {
         thread_id: document.getElementById('em-ctx-thread-id')?.value || null,
         in_reply_to: document.getElementById('em-ctx-in-reply-to')?.value || null,
         attachment_doc_ids: docIds,
+        inline_attachments: (this._composeFiles || []).map(f => ({
+          file_name: f.file_name,
+          mime_type: f.mime_type,
+          content_b64: f.content_b64
+        })),
         delivery_mode: mode
       });
       this.closeComposeEmailModal();

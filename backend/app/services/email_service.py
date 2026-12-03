@@ -480,6 +480,14 @@ def _extract_body_and_attachments(msg) -> Tuple[str, Optional[str], List[Dict[st
             filename = decode_mime_header(part.get_filename())
 
             if filename or "attachment" in cdisp:
+                # Skip inline email signature logos/icons (e.g. image001.png, Content-ID images)
+                is_inline_sig = (
+                    cdisp.startswith("inline")
+                    or (bool(part.get("Content-ID")) and ctype.startswith("image/"))
+                    or bool(re.match(r"^image\d{2,3}\.(png|jpe?g|gif)$", (filename or "").strip(), flags=re.IGNORECASE))
+                )
+                if is_inline_sig:
+                    continue
                 payload = part.get_payload(decode=True)
                 if payload and len(payload) <= 5 * 1024 * 1024:
                     attachments.append({

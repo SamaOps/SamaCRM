@@ -29,6 +29,12 @@ class EmailAccountConnect(BaseModel):
     app_password: Optional[str] = None
 
 
+class InlineAttachmentItem(BaseModel):
+    file_name: str
+    mime_type: Optional[str] = "application/octet-stream"
+    content_b64: str
+
+
 class EmailSendRequest(BaseModel):
     to_emails: List[str]
     cc_emails: Optional[List[str]] = []
@@ -40,6 +46,7 @@ class EmailSendRequest(BaseModel):
     company_id: Optional[str] = None
     contact_id: Optional[str] = None
     attachment_doc_ids: Optional[List[str]] = []
+    inline_attachments: Optional[List[InlineAttachmentItem]] = []
     delivery_mode: Optional[str] = "auto"  # 'auto' (SMTP if connected else log_only), 'smtp', 'log_only'
 
 
@@ -305,6 +312,18 @@ def send_or_log_email(
                 payload.attachment_doc_ids,
             ).fetchall()
             attachments = [dict(d) for d in doc_rows]
+
+        for item in (payload.inline_attachments or []):
+            b64_data = item.content_b64
+            if "," in b64_data and b64_data.startswith("data:"):
+                b64_data = b64_data.split(",", 1)[1]
+            attachments.append({
+                "title": item.file_name,
+                "source_type": "upload",
+                "file_name": item.file_name,
+                "mime_type": item.mime_type or "application/octet-stream",
+                "content_b64": b64_data,
+            })
 
         mode = (payload.delivery_mode or "auto").lower()
         can_smtp = bool(account and account.get("app_password"))
