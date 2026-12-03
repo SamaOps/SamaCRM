@@ -18,8 +18,8 @@ router = APIRouter(prefix="/api/integrations", tags=["Integrations & Sheet Sync"
 
 @router.post("/sheet-sync")
 def trigger_sheet_sync(clear_samatracker: bool = False):
-    """Syncs Partner Organizations, Contacts, Initiatives, Meetings, and Tasks from the live Google Sheet."""
-    return sync_from_google_sheet(clear_samatracker=clear_samatracker)
+    """Google Sheet sync is disabled; Sama CRM database is now the primary source of truth."""
+    return {"status": "disabled", "message": "CRM database is now the primary source of truth."}
 
 class ConversationIngestRequest(BaseModel):
     raw_text: str
