@@ -3609,6 +3609,16 @@ const App = {
     document.getElementById('em-subject-input').value = subj;
     document.getElementById('em-body-input').value = '';
 
+    const fromEl = document.getElementById('em-from-preview');
+    if (fromEl) {
+      if (this.emailAccount && this.emailAccount.email_address) {
+        const disp = this.emailAccount.display_name || this.currentUser?.name || 'Sama';
+        fromEl.innerHTML = `<span class="text-slate-400">From:</span> <span class="font-semibold text-teal-800">${this._escapeHtml(disp)} &lt;${this._escapeHtml(this.emailAccount.email_address)}&gt;</span>`;
+      } else {
+        fromEl.innerHTML = `<span class="text-amber-700 font-semibold">Mailbox not connected — <button type="button" onclick="App.closeComposeEmailModal(); App.openEmailConnectModal();" class="underline">Connect Gmail</button></span>`;
+      }
+    }
+
     const docsListEl = document.getElementById('em-attach-docs-list');
     if (docsListEl) {
       docsListEl.innerHTML = 'Loading available CRM documents...';
@@ -3642,8 +3652,13 @@ const App = {
 
   async generateEmailAiDraft() {
     const contactId = document.getElementById('em-ctx-contact-id')?.value || null;
-    const dealId = document.getElementById('em-ctx-deal-id')?.value || null;
+    let dealId = document.getElementById('em-ctx-deal-id')?.value || null;
     const companyId = document.getElementById('em-ctx-company-id')?.value || null;
+    if (!dealId) {
+      const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
+      const matchedDeal = dealsPool.find(d => (contactId && d.contact_id === contactId) || (companyId && d.company_id === companyId));
+      if (matchedDeal) dealId = matchedDeal.id;
+    }
     const subjectHint = document.getElementById('em-subject-input')?.value?.trim() || null;
     const bodyHint = document.getElementById('em-body-input')?.value?.trim() || null;
     const customInstructions = [
@@ -3684,7 +3699,7 @@ const App = {
     const ccRaw = document.getElementById('em-cc-input')?.value || '';
     const subject = document.getElementById('em-subject-input')?.value?.trim() || '(no subject)';
     const bodyText = document.getElementById('em-body-input')?.value?.trim() || '';
-    const mode = document.getElementById('em-delivery-mode')?.value || 'auto';
+    const mode = 'smtp';
 
     const toEmails = toRaw.split(',').map(s => s.trim()).filter(Boolean);
     const ccEmails = ccRaw.split(',').map(s => s.trim()).filter(Boolean);

@@ -34,17 +34,30 @@ def ai_draft_outreach(
         contact = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone() if contact_id else None
 
         company_id = payload.company_id or (deal["company_id"] if deal else None) or (contact["company_id"] if contact else None)
+        if not deal and company_id:
+            deal = conn.execute("SELECT * FROM deals WHERE company_id = ? ORDER BY created_at DESC LIMIT 1", (company_id,)).fetchone()
+        if not deal and contact_id:
+            deal = conn.execute("SELECT * FROM deals WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1", (contact_id,)).fetchone()
+
+        effective_deal_id = deal["id"] if deal else payload.deal_id
         company = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone() if company_id else None
 
         stage = conn.execute("SELECT name, stage_type FROM stages WHERE id = ?", (deal["stage_id"],)).fetchone() if deal and deal["stage_id"] else None
         owner_id = (actor["id"] if actor else None) or (deal["owner_id"] if deal else None)
         owner = conn.execute("SELECT name, email FROM users WHERE id = ?", (owner_id,)).fetchone() if owner_id else None
 
+        pending_tasks = []
+        if effective_deal_id:
+            pending_tasks = conn.execute(
+                "SELECT subject, due_at, priority, status FROM tasks WHERE related_id = ? ORDER BY created_at DESC LIMIT 4",
+                (effective_deal_id,),
+            ).fetchall()
+
         recent_touches = []
-        if payload.deal_id:
+        if effective_deal_id:
             recent_touches = conn.execute(
                 "SELECT channel, direction, outcome, note, occurred_at FROM touchpoints WHERE deal_id = ? ORDER BY occurred_at DESC LIMIT 4",
-                (payload.deal_id,),
+                (effective_deal_id,),
             ).fetchall()
         elif contact_id:
             recent_touches = conn.execute(
@@ -53,10 +66,10 @@ def ai_draft_outreach(
             ).fetchall()
 
         recent_emails = []
-        if payload.deal_id:
+        if effective_deal_id:
             recent_emails = conn.execute(
                 "SELECT direction, from_name, subject, snippet, sent_at FROM emails WHERE deal_id = ? ORDER BY sent_at DESC LIMIT 2",
-                (payload.deal_id,),
+                (effective_deal_id,),
             ).fetchall()
         elif company_id:
             recent_emails = conn.execute(
@@ -65,15 +78,16 @@ def ai_draft_outreach(
             ).fetchall()
 
         shared_docs = []
-        if payload.deal_id or company_id:
+        if effective_deal_id or company_id:
             shared_docs = conn.execute(
                 "SELECT title, doc_type FROM documents WHERE (deal_id = ? OR company_id = ?) ORDER BY created_at DESC LIMIT 4",
-                (payload.deal_id or "", company_id or ""),
+                (effective_deal_id or "", company_id or ""),
             ).fetchall()
 
     contact_dict = dict(contact) if contact else {}
     company_dict = dict(company) if company else {}
     deal_dict = dict(deal) if deal else {}
+    tasks_list = [dict(t) for t in pending_tasks]
     touches_list = [dict(t) for t in recent_touches]
     emails_list = [dict(e) for e in recent_emails]
     docs_list = [dict(d) for d in shared_docs]
@@ -101,7 +115,8 @@ CRM Context:
 - Initiative: {initiative_title}
 - Current Pipeline Stage: {stage_name}
 - Contribution Focus: {donation_type}
-- Recent Touchpoints: {json.dumps(touches_list, default=str)}
+- Next Steps / Action Items (What our team wants done): {json.dumps(tasks_list, default=str)}
+- Recent Touchpoints & Status History: {json.dumps(touches_list, default=str)}
 - Recent Email Thread Context: {json.dumps(emails_list, default=str)}
 - Shared CRM Documents: {json.dumps(docs_list, default=str)}
 - Sender Sign-off: {sender_name}, Sama Digital Foundation
