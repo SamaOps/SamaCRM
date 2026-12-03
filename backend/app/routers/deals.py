@@ -4,6 +4,7 @@ import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
 from ..models import DealCreate, DealUpdate
+from .audits import record_audit
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 
@@ -129,14 +130,18 @@ def create_deal(payload: DealCreate, x_user_id: Optional[str] = Header(default=N
             if contact_id:
                 conn.execute("UPDATE contacts SET outreach_touches = outreach_touches + 1, last_contacted = CURRENT_TIMESTAMP WHERE id = ?", (contact_id,))
 
+        record_audit(conn, entity="deal", entity_id=deal_id, action="Created Initiative", diff={"title": payload.title, "stage_id": payload.stage_id}, user_id=owner_id)
         return {"id": deal_id, "status": "created"}
 
 @router.patch("/{deal_id}")
-def update_deal(deal_id: str, payload: DealUpdate):
+def update_deal(deal_id: str, payload: DealUpdate, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
+        prev = conn.execute("SELECT title, stage_id, owner_id, closing_date FROM deals WHERE id = ?", (deal_id,)).fetchone()
         fields = []
         params = []
-        for k, v in payload.dict(exclude_unset=True).items():
+        updates_dict = payload.dict(exclude_unset=True)
+        for k, v in updates_dict.items():
             if k == "tags":
                 v = json.dumps(v)
             fields.append(f"{k} = ?")
@@ -145,10 +150,22 @@ def update_deal(deal_id: str, payload: DealUpdate):
             return {"status": "no_change"}
         params.append(deal_id)
         conn.execute(f"UPDATE deals SET {', '.join(fields)} WHERE id = ?", params)
+
+        action_label = "Updated Initiative"
+        diff_obj = dict(updates_dict)
+        if prev and "stage_id" in updates_dict and updates_dict["stage_id"] != prev["stage_id"]:
+            old_st = conn.execute("SELECT name FROM stages WHERE id = ?", (prev["stage_id"],)).fetchone()
+            new_st = conn.execute("SELECT name FROM stages WHERE id = ?", (updates_dict["stage_id"],)).fetchone()
+            action_label = "Stage Changed"
+            diff_obj = {"from": old_st["name"] if old_st else prev["stage_id"], "to": new_st["name"] if new_st else updates_dict["stage_id"], "title": prev["title"]}
+        record_audit(conn, entity="deal", entity_id=deal_id, action=action_label, diff=diff_obj, user_id=actor["id"] if actor else None)
         return {"id": deal_id, "status": "updated"}
 
 @router.delete("/{deal_id}")
-def delete_deal(deal_id: str):
+def delete_deal(deal_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
+        prev = conn.execute("SELECT title FROM deals WHERE id = ?", (deal_id,)).fetchone()
         conn.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
+        record_audit(conn, entity="deal", entity_id=deal_id, action="Deleted Initiative", diff={"title": prev["title"] if prev else deal_id}, user_id=actor["id"] if actor else None)
         return {"id": deal_id, "status": "deleted"}

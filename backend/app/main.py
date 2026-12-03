@@ -9,7 +9,7 @@ from .config import settings
 from .database import init_db
 from .services.sheet_sync_service import maybe_auto_sync_sheet_in_background
 from . import models
-from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations, documents, emails
+from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations, documents, emails, audits
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,6 +45,7 @@ app.include_router(ai.router)
 app.include_router(integrations.router)
 app.include_router(documents.router)
 app.include_router(emails.router)
+app.include_router(audits.router)
 
 @app.get("/api/health")
 def health():

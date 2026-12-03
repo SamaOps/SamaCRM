@@ -5,6 +5,7 @@ from typing import Optional
 import uuid
 import base64
 from ..database import get_db, resolve_scoped_actor
+from .audits import record_audit
 
 router = APIRouter(prefix="/api/documents", tags=["Documents"])
 
@@ -220,6 +221,7 @@ def create_document(
             """,
             (doc_id,),
         ).fetchone()
+        record_audit(conn, entity=rel_type or "document", entity_id=rel_id or doc_id, action="Shared Document", diff={"title": payload.title.strip(), "doc_type": payload.doc_type}, user_id=owner_id)
         return dict(created)
 
 

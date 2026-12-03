@@ -4,6 +4,7 @@ import uuid
 from datetime import date, timedelta
 from ..database import get_db, resolve_scoped_actor
 from ..models import TaskCreate, TouchpointCreate
+from .audits import record_audit
 
 router = APIRouter(prefix="/api/activities", tags=["Activities"])
 
@@ -35,14 +36,17 @@ def create_task(payload: TaskCreate, x_user_id: Optional[str] = Header(default=N
             INSERT INTO tasks (id, subject, due_at, priority, status, owner_id, related_type, related_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (tid, payload.subject, payload.due_at, payload.priority, payload.status, effective_owner, payload.related_type, payload.related_id))
+        record_audit(conn, entity=payload.related_type or "task", entity_id=payload.related_id or tid, action="Created Task", diff={"subject": payload.subject, "due_at": payload.due_at}, user_id=effective_owner)
         return {"id": tid, "status": "created"}
 
 @router.patch("/tasks/{task_id}/toggle")
-def toggle_task(task_id: str):
+def toggle_task(task_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
-        t = conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        t = conn.execute("SELECT status, subject, related_type, related_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
         new_status = "Pending" if t and t["status"] == "Completed" else "Completed"
         conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (new_status, task_id))
+        record_audit(conn, entity=(t["related_type"] if t and t["related_type"] else "task"), entity_id=(t["related_id"] if t and t["related_id"] else task_id), action=f"Task {new_status}", diff={"subject": t["subject"] if t else task_id}, user_id=actor["id"] if actor else None)
         return {"id": task_id, "status": new_status}
 
 @router.delete("/tasks/{task_id}")
@@ -75,6 +79,7 @@ def log_touchpoint(payload: TouchpointCreate):
             INSERT INTO touchpoints (id, contact_id, deal_id, channel, direction, outcome, note, user_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (tpid, payload.contact_id, payload.deal_id, payload.channel, payload.direction, payload.outcome, payload.note, payload.user_id))
+        record_audit(conn, entity="deal" if payload.deal_id else "contact", entity_id=payload.deal_id or payload.contact_id or tpid, action=f"Logged {payload.channel}", diff={"outcome": payload.outcome, "note": (payload.note or "")[:120]}, user_id=payload.user_id)
 
         # Update contact touch counter
         if payload.contact_id:

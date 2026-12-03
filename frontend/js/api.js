@@ -244,5 +244,15 @@ const API = {
   },
   createContactFromEmail(emailId, data = {}) {
     return this.req(`/emails/${emailId}/create-contact`, { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  // Audit Log
+  getAudits(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.req(`/audits${suffix}`);
   }
 };

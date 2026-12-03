@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
+from .audits import record_audit
 from ..services.email_service import (
     FREE_EMAIL_DOMAINS,
     extract_all_addrs,
@@ -357,6 +358,14 @@ def send_or_log_email(
         em = res["email"]
         em["to_emails"] = _parse_json_list(em.get("to_emails"))
         em["cc_emails"] = _parse_json_list(em.get("cc_emails"))
+        record_audit(
+            conn,
+            entity="deal" if em.get("deal_id") else ("company" if em.get("company_id") else "email"),
+            entity_id=em.get("deal_id") or em.get("company_id") or em["id"],
+            action="Sent Email" if status == "sent" else "Logged Email",
+            diff={"to": to_list, "subject": payload.subject},
+            user_id=uid,
+        )
         return {"status": status, "email": em}
 
 

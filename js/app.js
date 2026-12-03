@@ -1205,7 +1205,7 @@ const App = {
 
   async setRecordTab(tab) {
     this.activeRecordTab = tab;
-    ['timeline', 'emails', 'documents', 'outreach'].forEach(t => {
+    ['timeline', 'emails', 'documents', 'outreach', 'audits'].forEach(t => {
       const btn = document.getElementById('btn-tab-' + t);
       if (btn) {
         btn.className = t === tab
@@ -1415,20 +1415,127 @@ const App = {
           </div>
         </div>
       `;
+    } else if (tab === 'audits') {
+      const entityId = deal?.id || comp?.id || ct?.id || '';
+      const audits = await API.getAudits({ entity_id: entityId, limit: 60 }).catch(() => []);
+      if (tabSeq !== this._tabSeq) return;
+      container.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+            <div>
+              <div class="font-bold text-slate-900 text-xs">Audit Log &amp; Change History (${audits.length})</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Every stage move, document upload, email, and task logged with date &amp; time</p>
+            </div>
+          </div>
+          <div class="space-y-2.5 pl-3 border-l-2 border-slate-200">
+            ${audits.map(a => this.renderAuditCardHtml(a)).join('')}
+            ${audits.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No audit events recorded for this record yet. Actions like moving stages, sending emails, or sharing docs appear here automatically.</div>` : ''}
+          </div>
+        </div>
+      `;
     }
   },
 
-  renderTouchpointCardHtml(tp) {
+  _formatDateTimeIST(ts) {
+    if (!ts) return '—';
+    try {
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return String(ts).slice(0, 16).replace('T', ' ');
+      return d.toLocaleString('en-IN', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch {
+      return String(ts).slice(0, 16).replace('T', ' ');
+    }
+  },
+
+  _formatAuditDiffText(diff) {
+    if (!diff || typeof diff !== 'object') return '';
+    if (diff.from && diff.to) return `${diff.from} → ${diff.to}`;
+    const parts = [];
+    Object.entries(diff).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') {
+        const val = Array.isArray(v) ? v.join(', ') : String(v);
+        parts.push(`${k}: ${val.slice(0, 80)}`);
+      }
+    });
+    return parts.join(' • ');
+  },
+
+  renderAuditCardHtml(a) {
+    const actor = { name: a.user_name || 'System' };
+    const diffText = this._formatAuditDiffText(a.diff);
     return `
-      <div class="p-3 bg-white rounded-xl border border-slate-200 space-y-1 hover:border-teal-300 transition">
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
-          <div class="flex items-center space-x-1.5">
-            <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome || 'Logged'}</span>
+      <div class="relative p-3 bg-white rounded-xl border border-slate-200 space-y-1.5 hover:border-teal-300 transition">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center space-x-2">
+            ${this.getOwnerAvatarHtml(actor, 'w-5 h-5 text-[9px]')}
+            <span class="font-bold text-slate-800 text-xs">${this._escapeHtml(actor.name)}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${this._escapeHtml(a.action)}</span>
           </div>
+          <span class="text-[11px] font-medium text-slate-400">${this._formatDateTimeIST(a.at)}</span>
         </div>
-        <p class="text-slate-600 text-xs pt-1">${tp.note || tp.summary || ''}</p>
-        <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 mt-2">${tp.occurred_at || tp.timestamp || ''}</div>
+        ${diffText ? `<div class="text-[11px] text-slate-600 pl-7">${this._escapeHtml(diffText)}</div>` : ''}
+      </div>
+    `;
+  },
+
+  renderTouchpointCardHtml(tp) {
+    const rawNote = String(tp.note || tp.summary || '').trim();
+    const formattedTs = this._formatDateTimeIST(tp.occurred_at || tp.timestamp);
+
+    // Format structured sheet timeline sections cleanly into aligned blocks
+    const sectionLabels = [
+      'Status:', 'First contact:', 'Follow-ups:', 'Tracker:', 'WhatsApp group:', 'Note:'
+    ];
+    let bodyHtml = '';
+    if (sectionLabels.some(lbl => rawNote.includes(lbl))) {
+      // Split cleanly on known section markers
+      const normalized = rawNote
+        .replace(/\s+(First contact:|Follow-ups:|Tracker:|WhatsApp group:|Note:)/g, '\n$1');
+      const lines = normalized.split('\n').map(l => l.trim()).filter(Boolean);
+      bodyHtml = `
+        <div class="space-y-2 pt-1.5">
+          ${lines.map(line => {
+            const m = line.match(/^(Status|First contact|Follow-ups|Tracker|WhatsApp group|Note):\s*(.+)$/i);
+            if (m) {
+              const label = m[1];
+              const content = m[2];
+              let badgeCls = 'bg-slate-100 text-slate-700';
+              if (/status/i.test(label)) badgeCls = 'bg-blue-50 text-blue-700 border border-blue-200';
+              else if (/whatsapp/i.test(label)) badgeCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+              else if (/tracker/i.test(label)) badgeCls = 'bg-teal-50 text-teal-800 border border-teal-200';
+              else if (/follow-ups/i.test(label)) badgeCls = 'bg-amber-50 text-amber-800 border border-amber-200';
+              return `
+                <div class="flex items-start gap-2.5 text-[11px] leading-relaxed">
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 mt-0.5 ${badgeCls}">${this._escapeHtml(label)}</span>
+                  <span class="text-slate-700">${this._escapeHtml(content)}</span>
+                </div>
+              `;
+            }
+            return `<div class="text-[11px] text-slate-600 pl-2 border-l-2 border-slate-200 leading-relaxed">${this._escapeHtml(line)}</div>`;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      bodyHtml = `<p class="text-slate-700 text-[11px] leading-relaxed pt-1 whitespace-pre-line">${this._escapeHtml(rawNote)}</p>`;
+    }
+
+    return `
+      <div class="p-3.5 bg-white rounded-xl border border-slate-200 space-y-1.5 hover:border-teal-300 transition">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center space-x-2">
+            <span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
+            <span class="font-bold text-teal-800 text-xs">${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.direction)}</span>
+            <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${this._escapeHtml(tp.outcome || 'Logged')}</span>
+          </div>
+          <span class="text-[10px] font-medium text-slate-400 shrink-0">${formattedTs}</span>
+        </div>
+        ${bodyHtml}
       </div>
     `;
   },
@@ -2046,6 +2153,27 @@ const App = {
               </td>
               <td class="py-2.5 px-3 text-slate-600 font-medium">${d.owner_name || 'To Confirm'}</td>
               <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
+            </tr>
+          `).join('');
+        }
+      }
+
+      // 8. Global Audit Log Table (Date & Time)
+      const auditTbody = document.getElementById('bigin-audit-log-tbody');
+      const auditBadge = document.getElementById('bigin-audit-count-badge');
+      if (auditTbody) {
+        const audits = await API.getAudits({ limit: 50 }).catch(() => []);
+        if (auditBadge) auditBadge.textContent = `${audits.length} Events`;
+        if (audits.length === 0) {
+          auditTbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No audit events recorded yet. Actions like stage updates, emails, tasks, and documents appear here with exact date &amp; time.</td></tr>`;
+        } else {
+          auditTbody.innerHTML = audits.map(a => `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${this._formatDateTimeIST(a.at)}</td>
+              <td class="py-2.5 px-3 font-medium text-slate-800">${this._escapeHtml(a.user_name || 'System')}</td>
+              <td class="py-2.5 px-3"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${this._escapeHtml(a.action)}</span></td>
+              <td class="py-2.5 px-3 text-slate-600 uppercase text-[10px] font-semibold">${this._escapeHtml(a.entity)}</td>
+              <td class="py-2.5 px-3 text-slate-600">${this._escapeHtml(this._formatAuditDiffText(a.diff) || '—')}</td>
             </tr>
           `).join('');
         }

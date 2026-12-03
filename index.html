@@ -730,6 +730,31 @@
               </table>
             </div>
           </div>
+
+          <!-- Team Audit Log (Date & Time Trail) -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+              <div>
+                <h2 class="font-bold text-sm text-slate-900">CRM Audit Log &amp; Change History</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">Real-time record of stage updates, documents shared, emails sent, and tasks completed with exact date &amp; time</p>
+              </div>
+              <span id="bigin-audit-count-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Events</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] border-y border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-3">Date &amp; Time</th>
+                    <th class="py-2.5 px-3">Team Member</th>
+                    <th class="py-2.5 px-3">Action</th>
+                    <th class="py-2.5 px-3">Entity</th>
+                    <th class="py-2.5 px-3">Details</th>
+                  </tr>
+                </thead>
+                <tbody id="bigin-audit-log-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
       </main>
@@ -762,6 +787,7 @@
         <button onclick="App.setRecordTab('emails')" id="btn-tab-emails" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Emails</button>
         <button onclick="App.setRecordTab('documents')" id="btn-tab-documents" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Documents</button>
         <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Outreach Touch History</button>
+        <button onclick="App.setRecordTab('audits')" id="btn-tab-audits" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Audit Log</button>
       </div>
       <div id="slideover-tab-content" class="flex-1 overflow-y-auto p-5"></div>
     </div>
