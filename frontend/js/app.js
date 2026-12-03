@@ -1215,6 +1215,11 @@ const App = {
     });
 
     const container = document.getElementById('slideover-tab-content');
+    this._tabSeq = (this._tabSeq || 0) + 1;
+    const tabSeq = this._tabSeq;
+    if (container) {
+      container.innerHTML = `<div class="py-10 text-center text-xs text-slate-400">Loading...</div>`;
+    }
     const rType = this.activeRecordType || 'deal';
     const rId = this.activeRecordId;
     const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
@@ -1302,6 +1307,7 @@ const App = {
       if (rType === 'contact' && ct) {
         const lDeals = dealsPool.filter(d => d.contact_id === ct.id || (ct.company_id && d.company_id === ct.company_id));
         const touches = await API.getTouchpoints('', ct.id).catch(() => []);
+        if (tabSeq !== this._tabSeq) return;
         container.innerHTML = `
           <div class="space-y-5">
             <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 gap-3">
@@ -1339,6 +1345,7 @@ const App = {
       }
 
       const touches = await API.getTouchpoints(deal?.id, ct?.id);
+      if (tabSeq !== this._tabSeq) return;
       container.innerHTML = `
         <div class="space-y-3">
           <div class="font-bold text-slate-800 mb-2">Chronological Touchpoint History</div>
@@ -1348,6 +1355,7 @@ const App = {
       `;
     } else if (tab === 'emails') {
       const emails = await API.getEmails(ctxParams).catch(() => []);
+      if (tabSeq !== this._tabSeq) return;
       const defaultTo = ct?.email || '';
       container.innerHTML = `
         <div class="space-y-4">
@@ -1368,6 +1376,7 @@ const App = {
       `;
     } else if (tab === 'documents') {
       const docs = await API.getDocuments(ctxParams).catch(() => []);
+      if (tabSeq !== this._tabSeq) return;
       container.innerHTML = `
         <div class="space-y-4">
           <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
@@ -1385,6 +1394,7 @@ const App = {
     } else if (tab === 'outreach') {
       const targetTouchId = deal?.id || ct?.id || '';
       const touches = await API.getTouchpoints(deal?.id || '', ct?.id || '').catch(() => []);
+      if (tabSeq !== this._tabSeq) return;
       container.innerHTML = `
         <div class="space-y-4">
           <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
