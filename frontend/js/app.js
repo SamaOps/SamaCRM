@@ -1346,11 +1346,74 @@ const App = {
 
       const touches = await API.getTouchpoints(deal?.id, ct?.id);
       if (tabSeq !== this._tabSeq) return;
+      const dealStage = deal ? this.getStage(deal.stage_id) : null;
+      const dealOwner = deal ? this.getUser(deal.owner_id) : null;
+      const dealTasks = (this.tasks || []).filter(t => deal && t.related_id === deal.id);
+      const priorityTag = (deal?.tags || []).find(t => /^P[012]$/i.test(t));
+
       container.innerHTML = `
-        <div class="space-y-3">
-          <div class="font-bold text-slate-800 mb-2">Chronological Touchpoint History</div>
-          ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
-          ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400">No touches logged yet.</div>` : ''}
+        <div class="space-y-5">
+          ${deal ? `
+            <div class="p-4 bg-slate-50/90 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pipeline Stage</div>
+                <div class="mt-1">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold" style="background-color: ${dealStage.color}20; color: ${dealStage.color};">${this._escapeHtml(dealStage.name)}</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Lead Owner</div>
+                <div class="mt-1 flex items-center space-x-1.5 font-semibold text-slate-800 text-xs">
+                  ${this.getOwnerAvatarHtml(dealOwner, 'w-5 h-5 text-[9px]')}
+                  <span>${this._escapeHtml(dealOwner.name)}</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Target / Follow-up</div>
+                <div class="mt-1 font-semibold text-slate-800 text-xs">${this._escapeHtml(deal.closing_date || 'Ongoing')}${priorityTag ? ` <span class="ml-1 text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">${priorityTag}</span>` : ''}</div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Contribution Focus</div>
+                <div class="mt-1">${this.getDonationBadgeHtml(deal.donation_type)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Partner Organization</div>
+                <div class="mt-1 font-semibold text-teal-700 text-xs truncate ${comp?.id ? 'cursor-pointer hover:underline' : ''}" onclick="${comp?.id ? `App.openCompanyDetail('${comp.id}')` : ''}">${this._escapeHtml(comp?.name || '—')}</div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Primary Contact</div>
+                <div class="mt-1 font-semibold text-slate-800 text-xs truncate ${ct?.id ? 'cursor-pointer text-teal-700 hover:underline' : ''}" onclick="${ct?.id ? `App.openContactDetail('${ct.id}')` : ''}">${this._escapeHtml(ct?.id ? this.formatContactName(ct) : '—')}</div>
+              </div>
+            </div>
+          ` : ''}
+
+          ${dealTasks.length > 0 ? `
+            <div>
+              <div class="text-xs font-bold text-slate-800 mb-2">Next Steps &amp; Action Items (${dealTasks.length})</div>
+              <div class="space-y-2">
+                ${dealTasks.map(t => `
+                  <div class="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-3">
+                    <label class="flex items-start space-x-2.5 cursor-pointer min-w-0">
+                      <input type="checkbox" ${t.status === 'Completed' ? 'checked' : ''} onchange="App.toggleTask('${t.id}').then(() => App.setRecordTab('timeline'))" class="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-0" />
+                      <span class="text-xs font-medium ${t.status === 'Completed' ? 'line-through text-slate-400' : 'text-slate-800'}">${this._escapeHtml(t.subject)}</span>
+                    </label>
+                    <div class="flex items-center space-x-2 shrink-0">
+                      <span class="text-[10px] font-semibold px-2 py-0.5 rounded ${t.priority === 'High' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'}">${this._escapeHtml(t.priority)}</span>
+                      <span class="text-[10px] text-slate-400">${this._escapeHtml(t.due_at || '')}</span>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div>
+            <div class="text-xs font-bold text-slate-800 mb-2.5">Chronological Timeline (${touches.length})</div>
+            <div class="space-y-3 pl-3 border-l-2 border-teal-200">
+              ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
+              ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No timeline entries logged yet.</div>` : ''}
+            </div>
+          </div>
         </div>
       `;
     } else if (tab === 'emails') {
@@ -1488,45 +1551,66 @@ const App = {
     const rawNote = String(tp.note || tp.summary || '').trim();
     const formattedTs = this._formatDateTimeIST(tp.occurred_at || tp.timestamp);
 
-    // Format structured sheet timeline sections cleanly into aligned blocks
     const sectionLabels = [
       'Status:', 'First contact:', 'Follow-ups:', 'Tracker:', 'WhatsApp group:', 'Note:'
     ];
     let bodyHtml = '';
-    if (sectionLabels.some(lbl => rawNote.includes(lbl))) {
-      // Split cleanly on known section markers
+
+    // Check if structured Meeting row ("Meeting (Held) — Sama: ... | Partner: ...\n...")
+    const mtgMatch = rawNote.match(/^Meeting\s*\(([^)]+)\)\s*[—-]\s*Sama:\s*([^|]+)\|\s*Partner:\s*([^\n]+)\n?([\s\S]*)$/i);
+    if (mtgMatch) {
+      const [, , samaSide, partnerSide, agenda] = mtgMatch;
+      bodyHtml = `
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 items-start text-[11px] leading-relaxed">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Sama Side</span>
+          <span class="text-slate-800 font-medium">${this._escapeHtml(samaSide.trim())}</span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Partner Side</span>
+          <span class="text-slate-800 font-medium">${this._escapeHtml(partnerSide.trim())}</span>
+          ${agenda && agenda.trim() ? `
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Summary</span>
+            <span class="text-slate-700">${this._escapeHtml(agenda.trim())}</span>
+          ` : ''}
+        </div>
+      `;
+    } else if (sectionLabels.some(lbl => rawNote.includes(lbl))) {
       const normalized = rawNote
         .replace(/\s+(First contact:|Follow-ups:|Tracker:|WhatsApp group:|Note:)/g, '\n$1');
       const lines = normalized.split('\n').map(l => l.trim()).filter(Boolean);
+      const rowItems = [];
+      lines.forEach(line => {
+        const m = line.match(/^(Status|First contact|Follow-ups|Tracker|WhatsApp group|Note):\s*(.+)$/i);
+        if (m) {
+          const label = m[1];
+          const content = m[2];
+          let labelCls = 'bg-slate-100 text-slate-700';
+          if (/status/i.test(label)) labelCls = 'bg-blue-50 text-blue-700 border border-blue-200';
+          else if (/whatsapp/i.test(label)) labelCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+          else if (/tracker/i.test(label)) labelCls = 'bg-teal-50 text-teal-800 border border-teal-200';
+          else if (/follow-ups/i.test(label)) labelCls = 'bg-amber-50 text-amber-800 border border-amber-200';
+          rowItems.push(`
+            <div class="pt-0.5">
+              <span class="inline-block w-full text-center text-[10px] font-bold px-2 py-0.5 rounded ${labelCls}">${this._escapeHtml(label)}</span>
+            </div>
+            <div class="text-slate-700 leading-relaxed">${this._escapeHtml(content)}</div>
+          `);
+        } else {
+          rowItems.push(`
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 pt-0.5">Update</div>
+            <div class="text-slate-600 leading-relaxed">${this._escapeHtml(line)}</div>
+          `);
+        }
+      });
       bodyHtml = `
-        <div class="space-y-2 pt-1.5">
-          ${lines.map(line => {
-            const m = line.match(/^(Status|First contact|Follow-ups|Tracker|WhatsApp group|Note):\s*(.+)$/i);
-            if (m) {
-              const label = m[1];
-              const content = m[2];
-              let badgeCls = 'bg-slate-100 text-slate-700';
-              if (/status/i.test(label)) badgeCls = 'bg-blue-50 text-blue-700 border border-blue-200';
-              else if (/whatsapp/i.test(label)) badgeCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
-              else if (/tracker/i.test(label)) badgeCls = 'bg-teal-50 text-teal-800 border border-teal-200';
-              else if (/follow-ups/i.test(label)) badgeCls = 'bg-amber-50 text-amber-800 border border-amber-200';
-              return `
-                <div class="flex items-start gap-2.5 text-[11px] leading-relaxed">
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 mt-0.5 ${badgeCls}">${this._escapeHtml(label)}</span>
-                  <span class="text-slate-700">${this._escapeHtml(content)}</span>
-                </div>
-              `;
-            }
-            return `<div class="text-[11px] text-slate-600 pl-2 border-l-2 border-slate-200 leading-relaxed">${this._escapeHtml(line)}</div>`;
-          }).join('')}
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[100px_1fr] gap-x-3 gap-y-2.5 items-start text-[11px]">
+          ${rowItems.join('')}
         </div>
       `;
     } else {
-      bodyHtml = `<p class="text-slate-700 text-[11px] leading-relaxed pt-1 whitespace-pre-line">${this._escapeHtml(rawNote)}</p>`;
+      bodyHtml = `<p class="text-slate-700 text-[11px] leading-relaxed mt-2 pt-2 border-t border-slate-100 whitespace-pre-line">${this._escapeHtml(rawNote)}</p>`;
     }
 
     return `
-      <div class="p-3.5 bg-white rounded-xl border border-slate-200 space-y-1.5 hover:border-teal-300 transition">
+      <div class="p-3.5 bg-white rounded-xl border border-slate-200 hover:border-teal-300 transition shadow-2xs">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center space-x-2">
             <span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
