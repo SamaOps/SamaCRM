@@ -1639,13 +1639,13 @@ const App = {
     if (mtgMatch) {
       const [, , samaSide, partnerSide, agenda] = mtgMatch;
       bodyHtml = `
-        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 items-start text-[11px] leading-relaxed">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Sama Side</span>
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[112px_1fr] gap-x-3 gap-y-2.5 items-start text-[11px]">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5 whitespace-nowrap">Sama Side</span>
           <span class="text-slate-800 font-medium">${this._escapeHtml(samaSide.trim())}</span>
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Partner Side</span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5 whitespace-nowrap">Partner Side</span>
           <span class="text-slate-800 font-medium">${this._escapeHtml(partnerSide.trim())}</span>
           ${agenda && agenda.trim() ? `
-            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5">Summary</span>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pt-0.5 whitespace-nowrap">Summary</span>
             <span class="text-slate-700">${this._escapeHtml(agenda.trim())}</span>
           ` : ''}
         </div>
@@ -1658,18 +1658,35 @@ const App = {
       lines.forEach(line => {
         const m = line.match(/^(Status|First contact|Follow-ups|Tracker|WhatsApp group|Note):\s*(.+)$/i);
         if (m) {
-          const label = m[1];
-          const content = m[2];
+          let label = m[1];
+          const content = m[2].trim();
           let labelCls = 'bg-slate-100 text-slate-700';
           if (/status/i.test(label)) labelCls = 'bg-blue-50 text-blue-700 border border-blue-200';
-          else if (/whatsapp/i.test(label)) labelCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+          else if (/whatsapp/i.test(label)) { label = 'WhatsApp'; labelCls = 'bg-emerald-50 text-emerald-700 border border-emerald-200'; }
           else if (/tracker/i.test(label)) labelCls = 'bg-teal-50 text-teal-800 border border-teal-200';
           else if (/follow-ups/i.test(label)) labelCls = 'bg-amber-50 text-amber-800 border border-amber-200';
+
+          let valueHtml = '';
+          if (/follow-ups/i.test(label) && content.includes(';')) {
+            valueHtml = `<div class="flex flex-wrap gap-1.5">${content.split(';').map(d => d.trim()).filter(Boolean).map(d => `<span class="px-2 py-0.5 rounded bg-amber-50/70 text-amber-900 border border-amber-200/80 text-[10px] font-semibold">${this._escapeHtml(d)}</span>`).join('')}</div>`;
+          } else if (content.includes(' | ')) {
+            const items = content.split(' | ').map(x => x.trim()).filter(Boolean);
+            valueHtml = `<ul class="space-y-1.5">${items.map(item => {
+              const dm = item.match(/^(\d{1,2}\s+\w+):\s*(.+)$/);
+              if (dm) {
+                return `<li class="flex items-start gap-2"><span class="text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">${this._escapeHtml(dm[1])}</span><span class="text-slate-700 leading-relaxed">${this._escapeHtml(dm[2])}</span></li>`;
+              }
+              return `<li class="text-slate-700 leading-relaxed">• ${this._escapeHtml(item)}</li>`;
+            }).join('')}</ul>`;
+          } else {
+            valueHtml = `<span class="text-slate-700 leading-relaxed">${this._escapeHtml(content)}</span>`;
+          }
+
           rowItems.push(`
             <div class="pt-0.5">
-              <span class="inline-block w-full text-center text-[10px] font-bold px-2 py-0.5 rounded ${labelCls}">${this._escapeHtml(label)}</span>
+              <span class="inline-block w-full text-center text-[10px] font-bold px-2 py-0.5 rounded whitespace-nowrap ${labelCls}">${this._escapeHtml(label)}</span>
             </div>
-            <div class="text-slate-700 leading-relaxed">${this._escapeHtml(content)}</div>
+            <div>${valueHtml}</div>
           `);
         } else {
           rowItems.push(`
@@ -1679,7 +1696,7 @@ const App = {
         }
       });
       bodyHtml = `
-        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[100px_1fr] gap-x-3 gap-y-2.5 items-start text-[11px]">
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-[112px_1fr] gap-x-3 gap-y-2.5 items-start text-[11px]">
           ${rowItems.join('')}
         </div>
       `;
@@ -1687,12 +1704,17 @@ const App = {
       bodyHtml = `<p class="text-slate-700 text-[11px] leading-relaxed mt-2 pt-2 border-t border-slate-100 whitespace-pre-line">${this._escapeHtml(rawNote)}</p>`;
     }
 
+    const isSheetTimeline = rawNote.startsWith('Status:');
+    const headerTitle = isSheetTimeline
+      ? `Outreach Summary · ${this._escapeHtml(tp.channel || 'Outreach')}`
+      : `${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.direction)}`;
+
     return `
-      <div class="p-3.5 bg-white rounded-xl border border-slate-200 hover:border-teal-300 transition shadow-2xs">
+      <div class="p-4 bg-white rounded-xl border border-slate-200 hover:border-teal-300 transition shadow-2xs">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center space-x-2">
             <span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
-            <span class="font-bold text-teal-800 text-xs">${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.direction)}</span>
+            <span class="font-bold text-teal-800 text-xs">${headerTitle}</span>
             <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${this._escapeHtml(tp.outcome || 'Logged')}</span>
           </div>
           <span class="text-[10px] font-medium text-slate-400 shrink-0">${formattedTs}</span>
