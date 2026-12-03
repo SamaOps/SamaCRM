@@ -5,9 +5,9 @@ def populate_seed_data(conn):
     users = [
         ('u_ganesh', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
         ('u_brendon', 'Brendon Fernandes', 'brendon@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
-        ('u_aritra', 'Aritra', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=faces'),
+        ('u_aritra', 'Aritro', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=faces'),
         ('u_manisha', 'Manisha', 'manisha@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces'),
-        ('u_sahil', 'Sahil', 'sahil@thesama.in', 'Member', 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces'),
+        ('u_sahil', 'Sahil', 'sahil@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces'),
         ('u_chelsy', 'Chelsy', 'chelsy@thesama.in', 'Member', 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&h=100&fit=crop&crop=faces'),
         ('u_soumili', 'Soumili', 'soumili@thesama.in', 'Member', 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=100&h=100&fit=crop&crop=faces'),
         ('u_shweta', 'Shweta', 'shweta@thesama.in', 'Member', 'https://images.unsplash.com/photo-1548142813-c348350df52b?w=100&h=100&fit=crop&crop=faces'),

@@ -210,7 +210,7 @@ def _extract_conversations_with_ai(slot: Dict[str, Any]) -> Dict[str, Any]:
         "You receive a team member's daily SamaTracker work slot log.\n"
         "Extract ONLY specific, real external partner / corporate CSR / donor / NGO / grant conversations mentioned in the log.\n\n"
         "STRICT RULES:\n"
-        "1. DO NOT extract internal team operations (e.g., Sama website, SamaTracker, Sama CRM, STUB, Canva designs, internal standups, train bookings, Claude, AFE internal sheets, Carona internal mentor calls, Ganesh/Aritra/Sahil/Manisha/Soumili/Chelsy internal syncs).\n"
+        "1. DO NOT extract internal team operations (e.g., Sama website, SamaTracker, Sama CRM, STUB, Canva designs, internal standups, train bookings, Claude, AFE internal sheets, Carona internal mentor calls, Ganesh/Aritro/Aritra/Sahil/Manisha/Soumili/Chelsy internal syncs).\n"
         "2. DO NOT create 20 blank entries from a mass cold-blast list like 'Sent 19 new outreach mails (Teradata, CAMS, Network18...)' or '21 follow-ups (GEDU, Celebal...)' where no individual reply, call outcome, meeting, or named POC conversation happened.\n"
         "3. DO extract EVERY named external organization or POC where a concrete interaction happened: a phone call (answered, callback, voicemail/no answer with POC name/phone), meeting held/scheduled, email reply, WhatsApp follow-up, proposal sent/reworked, MoU discussion, or referral.\n"
         "4. Output ONLY valid JSON (no markdown backticks) in this schema:\n"
