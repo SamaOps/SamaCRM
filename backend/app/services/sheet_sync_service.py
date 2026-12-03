@@ -52,6 +52,7 @@ FREE_DOMAINS = {
 }
 
 _SHEET_SYNC_LOCK = threading.Lock()
+_SHEET_RUN_LOCK = threading.Lock()
 _LAST_SHEET_SYNC_TS = 0.0
 _SHEET_SYNC_TTL_SECONDS = 600  # 10 minutes
 
@@ -196,6 +197,11 @@ def sync_from_google_sheet(sheet_id: str = DEFAULT_SHEET_ID, clear_samatracker: 
     the shared Google Sheet, enriches them with the structured contact/email/priority CSV,
     and upserts cleanly into Sama CRM without altering the sheet.
     """
+    with _SHEET_RUN_LOCK:
+        return _sync_from_google_sheet_impl(sheet_id=sheet_id, clear_samatracker=clear_samatracker)
+
+
+def _sync_from_google_sheet_impl(sheet_id: str = DEFAULT_SHEET_ID, clear_samatracker: bool = False) -> Dict[str, Any]:
     existing_rows = _fetch_csv_rows(sheet_id, TAB_GIDS["existing"])
     prospect_rows = _fetch_csv_rows(sheet_id, TAB_GIDS["prospects"])
     meeting_rows = _fetch_csv_rows(sheet_id, TAB_GIDS["meetings"])

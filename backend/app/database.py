@@ -143,6 +143,13 @@ def init_db():
     if settings.DATABASE_URL:
         schema_path = Path(__file__).resolve().parent.parent.parent / "supabase_schema.sql"
         with get_db() as conn:
+            # Fast check: skip full DDL script if latest schema tables already exist
+            try:
+                reg = conn.execute("SELECT to_regclass('public.email_ignore_rules') AS tbl").fetchone()
+                if reg and reg["tbl"]:
+                    return
+            except Exception:
+                pass
             # Ensure tables exist from supabase_schema.sql if needed
             if schema_path.exists():
                 try:

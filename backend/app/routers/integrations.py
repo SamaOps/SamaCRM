@@ -48,19 +48,8 @@ def tracker_feed(since_date: Optional[str] = None, x_user_id: Optional[str] = He
 
 @router.post("/tracker-sync")
 def trigger_tracker_sync(payload: Optional[TrackerSyncRequest] = None):
-    """
-    Dynamically syncs new or updated SamaTracker outreach slots into Sama CRM
-    (Partner Organizations, Contacts, Initiatives, Touchpoints, and Tasks).
-    """
-    req = payload or TrackerSyncRequest()
-    try:
-        return sync_from_tracker(
-            since_date=req.since_date,
-            max_slots=req.max_slots or 10,
-            force_resync=bool(req.force_resync),
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"SamaTracker sync failed: {str(e)}")
+    """SamaTracker sync is disabled; CRM syncs from Google Sheets."""
+    return {"status": "disabled", "processed_slots": 0, "conversations_synced": 0, "remaining_slots": 0}
 
 @router.post("/ai-conversation-ingest")
 def ingest_conversation_context(payload: ConversationIngestRequest):

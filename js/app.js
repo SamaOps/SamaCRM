@@ -50,11 +50,6 @@ const App = {
     if (this.currentUser) {
       this.showApp();
       await this.refreshData();
-      this.autoSyncTrackerIfNeeded();
-      if (!this._autoPollStarted) {
-        this._autoPollStarted = true;
-        setInterval(() => this.autoSyncTrackerIfNeeded(), 120000);
-      }
     } else {
       this.showLoginGate();
     }
@@ -2051,61 +2046,15 @@ const App = {
   },
 
   async loadTrackerFeedBadge() {
-    try {
-      const feed = await API.getTrackerFeed();
-      this.trackerFeed = feed;
-      const memberFilter = document.getElementById('tracker-feed-member-filter');
-      if (memberFilter && memberFilter.options.length <= 1 && Array.isArray(feed.feed)) {
-        const names = Array.from(new Set(feed.feed.map(i => i.employee_name).filter(Boolean))).sort();
-        names.forEach(n => {
-          const opt = document.createElement('option');
-          opt.value = n;
-          opt.textContent = n;
-          memberFilter.appendChild(opt);
-        });
-      }
-      if (this.currentModule === 'reports') {
-        this.renderTrackerFeedSection();
-      }
-      return feed;
-    } catch (e) {
-      return null;
-    }
+    return null;
   },
 
   async autoSyncTrackerIfNeeded() {
-    if (this.isSyncingTracker) return;
-    const feed = await this.loadTrackerFeedBadge();
-    if (feed && feed.pending_sync_count > 0) {
-      await this.syncFromTracker(false);
-    }
+    return;
   },
 
-  async syncFromTracker(showFeedback = false) {
-    if (this.isSyncingTracker) return;
-    this.isSyncingTracker = true;
-    try {
-      let totalSyncedConvs = 0;
-      let totalProcessed = 0;
-      for (let i = 0; i < 6; i++) {
-        const res = await API.syncFromTracker(10);
-        totalSyncedConvs += (res.conversations_synced || 0);
-        totalProcessed += (res.processed_slots || 0);
-        if (!res.remaining_slots || res.remaining_slots === 0 || res.processed_slots === 0) {
-          break;
-        }
-      }
-      if (totalProcessed > 0) {
-        await this.refreshData();
-      }
-      if (showFeedback && totalProcessed > 0) {
-        this.showToast(`Updated ${totalSyncedConvs} partner conversations from SamaTracker`);
-      }
-    } catch (e) {
-      console.warn('Background SamaTracker check:', e.message);
-    } finally {
-      this.isSyncingTracker = false;
-    }
+  async syncFromTracker() {
+    return;
   },
 
   async renderTrackerFeedSection() {
