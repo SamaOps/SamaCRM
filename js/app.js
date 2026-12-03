@@ -4006,8 +4006,8 @@ const App = {
     ].filter(Boolean).join(' | ') || null;
 
     const btn = document.querySelector('button[onclick="App.generateEmailAiDraft()"]');
-    const origText = btn ? btn.textContent : 'Draft with Gemini AI';
-    if (btn) { btn.disabled = true; btn.textContent = 'Drafting with Gemini...'; }
+    const origText = btn ? btn.textContent : 'Draft with AI';
+    if (btn) { btn.disabled = true; btn.textContent = 'Drafting with AI...'; }
 
     try {
       const res = await API.aiDraftOutreach(
