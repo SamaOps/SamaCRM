@@ -69,12 +69,14 @@ def _norm_company_key(name: str) -> str:
     return s
 
 
-def _resolve_owner_id(owner_text: str) -> str:
+def _resolve_owner_id(owner_text: str) -> Optional[str]:
     low = (owner_text or "").strip().lower()
+    if not low or "to confirm" in low:
+        return None
     for k, uid in OWNER_NAME_TO_ID.items():
         if k in low:
             return uid
-    return "u_ganesh"
+    return None
 
 
 def _infer_donation_type(discussing: str, next_step: str = "") -> str:
@@ -217,10 +219,10 @@ def sync_from_google_sheet(sheet_id: str = DEFAULT_SHEET_ID, clear_samatracker: 
 
     with get_db() as conn:
         if clear_samatracker:
-            conn.execute("DELETE FROM touchpoints WHERE deal_id IN (SELECT id FROM deals WHERE source LIKE 'SamaTracker%' OR source = 'Email Campaign')")
-            conn.execute("DELETE FROM tasks WHERE related_id IN (SELECT id FROM deals WHERE source LIKE 'SamaTracker%' OR source = 'Email Campaign')")
-            conn.execute("DELETE FROM deals WHERE source LIKE 'SamaTracker%' OR source = 'Email Campaign'")
-            conn.execute("DELETE FROM contacts WHERE source LIKE 'SamaTracker%'")
+            conn.execute("DELETE FROM touchpoints WHERE deal_id IN (SELECT id FROM deals WHERE source != 'Google Sheet Sync' AND source != 'Manual')")
+            conn.execute("DELETE FROM tasks WHERE related_id IN (SELECT id FROM deals WHERE source != 'Google Sheet Sync' AND source != 'Manual')")
+            conn.execute("DELETE FROM deals WHERE source != 'Google Sheet Sync' AND source != 'Manual'")
+            conn.execute("DELETE FROM contacts WHERE source NOT LIKE 'Google Sheet%' AND source != 'Email Inbox'")
             conn.execute("DELETE FROM companies WHERE id NOT IN (SELECT DISTINCT company_id FROM deals WHERE company_id IS NOT NULL) AND id NOT IN (SELECT DISTINCT company_id FROM contacts WHERE company_id IS NOT NULL)")
             conn.execute("DELETE FROM tracker_sync_log")
 

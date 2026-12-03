@@ -314,13 +314,6 @@
                 <option value="all">All Owners</option>
               </select>
 
-              <!-- Source Origin Segregation Filter (Dynamic counts) -->
-              <select id="filter-source-origin" onchange="App.filterDeals()" class="crm-select shrink-0">
-                <option value="all">All Sources</option>
-                <option value="tracker">From SamaTracker</option>
-                <option value="manual">Manual CRM</option>
-              </select>
-
               <!-- Donation / Contribution Type Filter (Dynamic counts) -->
               <select id="filter-donation-type" onchange="App.filterDeals()" class="crm-select shrink-0">
                 <option value="all">All Contribution Types</option>
@@ -363,7 +356,6 @@
                 <tr>
                   <th class="py-2.5 px-3">Outreach Initiative</th>
                   <th class="py-2.5 px-3">Partner Organization & Contact</th>
-                  <th class="py-2.5 px-3">Origin</th>
                   <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('donation_type')">Contribution Type ↕</th>
                   <th class="py-2.5 px-3">Stage</th>
                   <th class="py-2.5 px-3">Program Focus</th>
@@ -709,47 +701,14 @@
             </div>
           </div>
 
-          <!-- SamaTracker Outreach Activity (Since Nov 24) -->
-          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
-              <div>
-                <div class="flex items-center space-x-2">
-                  <span class="w-2 h-2 rounded-full bg-teal-600"></span>
-                  <h2 class="font-bold text-sm text-slate-900">Outreach Context from SamaTracker (Since Nov 24)</h2>
-                </div>
-                <p class="text-[11px] text-slate-400 mt-0.5">Ongoing outreach discussions and activity logs automatically captured from SamaTracker</p>
-              </div>
-              <div class="flex items-center space-x-2 flex-wrap gap-y-2">
-                <select id="tracker-feed-member-filter" onchange="App.renderTrackerFeedSection()" class="crm-select">
-                  <option value="all">All Team Members</option>
-                </select>
-                <select id="tracker-feed-channel-filter" onchange="App.renderTrackerFeedSection()" class="crm-select">
-                  <option value="all">All Channels</option>
-                  <option value="Cold call">Cold call</option>
-                  <option value="Email">Email</option>
-                  <option value="LinkedIn">LinkedIn</option>
-                  <option value="WhatsApp">WhatsApp</option>
-                  <option value="Tracker Note">Tracker Note</option>
-                </select>
-              </div>
-            </div>
-            <div id="tracker-feed-summary-grid" class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-4"></div>
-            <div id="tracker-feed-list" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
-          </div>
-
           <!-- Bigin Tabular Pipeline Report (Detailed Records) -->
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
               <div>
                 <h2 class="font-bold text-sm text-slate-900">Comprehensive Initiatives Report</h2>
-                <p class="text-[11px] text-slate-400 mt-0.5">All tracked partnerships segregated by origin, contribution type, stage, and target date</p>
+                <p class="text-[11px] text-slate-400 mt-0.5">All tracked partnerships segregated by contribution type, stage, and target date</p>
               </div>
               <div class="flex items-center space-x-2">
-                <select id="report-origin-filter" onchange="App.renderReports()" class="crm-select">
-                  <option value="all">All Origins</option>
-                  <option value="tracker">From SamaTracker</option>
-                  <option value="manual">Manual CRM</option>
-                </select>
                 <span id="bigin-total-deals-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Initiatives</span>
               </div>
             </div>
@@ -760,7 +719,6 @@
                     <th class="py-2.5 px-3">Initiative Name</th>
                     <th class="py-2.5 px-3">Organization</th>
                     <th class="py-2.5 px-3">Primary Contact</th>
-                    <th class="py-2.5 px-3">Origin</th>
                     <th class="py-2.5 px-3">Contribution Type</th>
                     <th class="py-2.5 px-3">Pipeline</th>
                     <th class="py-2.5 px-3">Current Stage</th>

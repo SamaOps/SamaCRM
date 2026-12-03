@@ -156,7 +156,6 @@ const App = {
       this.renderActivities();
       this.renderEmailsView();
       this.renderReports();
-      this.loadTrackerFeedBadge();
     } catch (e) {
       console.error('Failed to load CRM data from backend:', e);
       this.showToast('Could not connect to backend server. Make sure run.py is active.', null, true);
@@ -274,7 +273,8 @@ const App = {
   },
 
   getUser(id) {
-    return this.users.find(u => u.id === id) || { name: 'Sama Rep', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces' };
+    if (!id) return { name: 'To Confirm', isUnassigned: true };
+    return this.users.find(u => u.id === id) || { name: 'To Confirm', isUnassigned: true };
   },
   getCompany(id) {
     return this.companies.find(c => c.id === id) || { name: 'Direct Lead', website: '' };
@@ -294,7 +294,10 @@ const App = {
   },
 
   getOwnerAvatarHtml(owner, sizeClass = 'w-6 h-6 text-[10px]') {
-    const name = (owner && owner.name) ? owner.name : 'Sama';
+    if (!owner || owner.isUnassigned || owner.name === 'To Confirm') {
+      return `<span title="Owner: To Confirm" class="${sizeClass} rounded-full bg-slate-200 text-slate-600 font-bold inline-flex items-center justify-center shrink-0 shadow-2xs ring-2 ring-white select-none">?</span>`;
+    }
+    const name = owner.name || 'Sama';
     const letter = this.getInitials(name);
     const palettes = [
       'bg-teal-600 text-white',
@@ -437,21 +440,7 @@ const App = {
       }
     }
 
-    // 2. Dynamic Source Origin with live counts
-    const originSelect = document.getElementById('filter-source-origin');
-    if (originSelect) {
-      const prev = this.filterSourceOrigin || 'all';
-      const trackerCnt = scopePool.filter(d => this.isFromTracker(d.source)).length;
-      const manualCnt = scopePool.length - trackerCnt;
-      originSelect.innerHTML = `
-        <option value="all">All Sources (${scopePool.length})</option>
-        <option value="tracker">Sheet Sync (${trackerCnt})</option>
-        <option value="manual">Manual (${manualCnt})</option>
-      `;
-      originSelect.value = prev;
-    }
-
-    // 3. Dynamic Contribution Types with live counts
+    // 2. Dynamic Contribution Types with live counts
     const dtSelect = document.getElementById('filter-donation-type');
     if (dtSelect) {
       const prev = this.filterDonationType || 'all';
@@ -847,10 +836,6 @@ const App = {
               }
 
               const donationBadge = this.getDonationBadgeHtml(d.donation_type);
-              const sourceTag = this.isFromTracker(d.source)
-                ? `<span class="inline-flex items-center gap-1 text-[10px] font-medium text-teal-700" title="${d.source}"><span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>Sheet Sync</span>`
-                : `<span class="text-[10px] text-slate-400 font-medium">Manual</span>`;
-
               const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';
 
               return `
@@ -866,7 +851,6 @@ const App = {
                       ${pipeBadge}
                       ${donationBadge}
                     </div>
-                    ${sourceTag}
                   </div>
                   <div class="font-semibold text-[12.5px] text-slate-900 leading-snug line-clamp-2">${d.title}</div>
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
@@ -915,7 +899,6 @@ const App = {
 
         let pipeLabel = d.pipeline_id === 'corporate' ? 'Corporate' : (d.pipeline_id === 'ngo' ? 'NGO Partner' : 'Grants');
         const donationBadge = this.getDonationBadgeHtml(d.donation_type);
-        const originBadge = this.getSourceBadgeHtml(d.source);
 
         return `
           <tr class="hover:bg-slate-50 transition">
@@ -924,7 +907,6 @@ const App = {
               <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
             </td>
             <td class="py-2.5 px-3 text-slate-600">${comp.name} • ${this.formatContactName(ct)}</td>
-            <td class="py-2.5 px-3">${originBadge}</td>
             <td class="py-2.5 px-3">${donationBadge}</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
@@ -1437,7 +1419,6 @@ const App = {
         <div class="flex items-center justify-between gap-2">
           <span class="font-bold text-teal-800 text-xs">${tp.channel} · ${tp.direction}</span>
           <div class="flex items-center space-x-1.5">
-            ${tp.tracker_slot_id ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">From SamaTracker</span>` : ''}
             <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${tp.outcome || 'Logged'}</span>
           </div>
         </div>
@@ -1589,7 +1570,7 @@ const App = {
           </td>
           <td class="py-2.5 px-3">
             <span class="text-[10px] font-semibold bg-slate-100 px-2 py-0.5 rounded">${c.status || 'New Lead'}</span>
-            <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches${c.source ? ` • ${c.source}` : ''}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${c.outreach_touches || 0} touches</div>
           </td>
           <td class="py-2.5 px-3 text-slate-600">
             <div class="flex items-center space-x-1.5">
@@ -2033,17 +2014,12 @@ const App = {
       // 7. Comprehensive Detailed Records Table
       const dealsTbody = document.getElementById('bigin-deals-report-tbody');
       const badge = document.getElementById('bigin-total-deals-badge');
-      const originFilter = document.getElementById('report-origin-filter')?.value || 'all';
-      const filteredReportDeals = (data.deals || []).filter(d => {
-        if (originFilter === 'tracker') return this.isFromTracker(d.source);
-        if (originFilter === 'manual') return !this.isFromTracker(d.source);
-        return true;
-      });
+      const filteredReportDeals = data.deals || [];
       if (badge) badge.textContent = `${filteredReportDeals.length} Initiatives`;
 
       if (dealsTbody) {
         if (filteredReportDeals.length === 0) {
-          dealsTbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">No initiatives found for this filter.</td></tr>`;
+          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No initiatives found.</td></tr>`;
         } else {
           dealsTbody.innerHTML = filteredReportDeals.map(d => `
             <tr class="hover:bg-slate-50 transition">
@@ -2054,7 +2030,6 @@ const App = {
               </td>
               <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
               <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
-              <td class="py-2.5 px-3">${this.getSourceBadgeHtml(d.source)}</td>
               <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d.donation_type)}</td>
               <td class="py-2.5 px-3">
                 <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
@@ -2064,14 +2039,12 @@ const App = {
                   ${d.stage_name}
                 </span>
               </td>
-              <td class="py-2.5 px-3 text-slate-600 font-medium">${d.owner_name}</td>
+              <td class="py-2.5 px-3 text-slate-600 font-medium">${d.owner_name || 'To Confirm'}</td>
               <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
             </tr>
           `).join('');
         }
       }
-
-      this.renderTrackerFeedSection();
     } catch (e) {
       console.error('Error rendering Zoho Bigin reports:', e);
     }
