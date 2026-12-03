@@ -254,5 +254,16 @@ const API = {
     });
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return this.req(`/audits${suffix}`);
+  },
+
+  // Conversation Notes / Comments
+  getNotes(relatedType, relatedId) {
+    return this.req(`/activities/notes?related_type=${encodeURIComponent(relatedType)}&related_id=${encodeURIComponent(relatedId)}`);
+  },
+  createNote(data) {
+    return this.req('/activities/notes', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteNote(noteId) {
+    return this.req(`/activities/notes/${noteId}`, { method: 'DELETE' });
   }
 };

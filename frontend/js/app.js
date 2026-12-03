@@ -1237,9 +1237,12 @@ const App = {
       if (rType === 'company' && comp) {
         const lDeals = dealsPool.filter(d => d.company_id === comp.id);
         const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
-        const touchResults = await Promise.all([
-          ...lDeals.slice(0, 6).map(d => API.getTouchpoints(d.id, '').catch(() => [])),
-          ...lContacts.slice(0, 6).map(c => API.getTouchpoints('', c.id).catch(() => []))
+        const [touchResults, compNotes] = await Promise.all([
+          Promise.all([
+            ...lDeals.slice(0, 6).map(d => API.getTouchpoints(d.id, '').catch(() => [])),
+            ...lContacts.slice(0, 6).map(c => API.getTouchpoints('', c.id).catch(() => []))
+          ]),
+          API.getNotes('company', comp.id).catch(() => [])
         ]);
         const tpMap = new Map();
         touchResults.flat().forEach(tp => tpMap.set(tp.id, tp));
@@ -1299,6 +1302,8 @@ const App = {
                 ${touches.slice(0, 12).map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No touches recorded yet.</div>`}
               </div>
             </div>
+
+            ${this.renderCommentsSectionHtml('company', comp.id, compNotes)}
           </div>
         `;
         return;
@@ -1306,7 +1311,10 @@ const App = {
 
       if (rType === 'contact' && ct) {
         const lDeals = dealsPool.filter(d => d.contact_id === ct.id || (ct.company_id && d.company_id === ct.company_id));
-        const touches = await API.getTouchpoints('', ct.id).catch(() => []);
+        const [touches, ctNotes] = await Promise.all([
+          API.getTouchpoints('', ct.id).catch(() => []),
+          API.getNotes('contact', ct.id).catch(() => [])
+        ]);
         if (tabSeq !== this._tabSeq) return;
         container.innerHTML = `
           <div class="space-y-5">
@@ -1314,7 +1322,7 @@ const App = {
               <div><div class="text-[10px] text-slate-400 uppercase font-bold">Email</div><div class="font-semibold text-slate-800 mt-0.5">${ct.email || 'Not captured'}</div></div>
               <div><div class="text-[10px] text-slate-400 uppercase font-bold">Phone</div><div class="font-semibold text-slate-800 mt-0.5">${ct.phone || 'Not captured'}</div></div>
               <div><div class="text-[10px] text-slate-400 uppercase font-bold">Organization</div><div class="font-semibold text-teal-700 mt-0.5 cursor-pointer hover:underline" onclick="${ct.company_id ? `App.openCompanyDetail('${ct.company_id}')` : ''}">${comp ? comp.name : 'Direct Lead'}</div></div>
-              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Source</div><div class="font-semibold text-slate-800 mt-0.5">${ct.source || 'CRM Direct'}</div></div>
+              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Title</div><div class="font-semibold text-slate-800 mt-0.5">${ct.title || 'Stakeholder'}</div></div>
             </div>
             <div>
               <h4 class="font-bold text-slate-800 mb-2">Related Initiatives (${lDeals.length})</h4>
@@ -1333,6 +1341,7 @@ const App = {
                 }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No initiatives linked to this contact yet.</div>`}
               </div>
             </div>
+            ${this.renderCommentsSectionHtml('contact', ct.id, ctNotes)}
             <div>
               <h4 class="font-bold text-slate-800 mb-2">Chronological Touchpoint History (${touches.length})</h4>
               <div class="space-y-2">
@@ -1344,7 +1353,10 @@ const App = {
         return;
       }
 
-      const touches = await API.getTouchpoints(deal?.id, ct?.id);
+      const [touches, dealNotes] = await Promise.all([
+        API.getTouchpoints(deal?.id, ct?.id),
+        deal ? API.getNotes('deal', deal.id).catch(() => []) : Promise.resolve([])
+      ]);
       if (tabSeq !== this._tabSeq) return;
       const dealStage = deal ? this.getStage(deal.stage_id) : null;
       const dealOwner = deal ? this.getUser(deal.owner_id) : null;
@@ -1406,6 +1418,8 @@ const App = {
               </div>
             </div>
           ` : ''}
+
+          ${deal ? this.renderCommentsSectionHtml('deal', deal.id, dealNotes) : ''}
 
           <div>
             <div class="text-xs font-bold text-slate-800 mb-2.5">Chronological Timeline (${touches.length})</div>
@@ -1545,6 +1559,70 @@ const App = {
         ${diffText ? `<div class="text-[11px] text-slate-600 pl-7">${this._escapeHtml(diffText)}</div>` : ''}
       </div>
     `;
+  },
+
+  renderCommentsSectionHtml(relatedType, relatedId, notes = []) {
+    return `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold text-slate-800">Team Conversation Notes &amp; Comments (${notes.length})</div>
+        </div>
+        <form onsubmit="event.preventDefault(); App.submitRecordComment('${relatedType}', '${relatedId}');" class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+          <textarea id="record-comment-input" rows="2" required placeholder="Add a short conversation update, call note, or team comment..." class="w-full bg-white border border-slate-200 rounded-lg p-2.5 text-xs focus:outline-none focus:border-teal-600 resize-none"></textarea>
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] text-slate-400">Logged with your name &amp; timestamp</span>
+            <button type="submit" id="btn-post-comment" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs transition shadow-2xs">Post Comment</button>
+          </div>
+        </form>
+        <div class="space-y-2">
+          ${notes.map(n => {
+            const author = { name: n.user_name || 'Team Member' };
+            return `
+              <div class="p-3 bg-white border border-slate-200 rounded-xl space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center space-x-2">
+                    ${this.getOwnerAvatarHtml(author, 'w-5 h-5 text-[9px]')}
+                    <span class="font-bold text-slate-800 text-xs">${this._escapeHtml(author.name)}</span>
+                  </div>
+                  <div class="flex items-center space-x-2">
+                    <span class="text-[10px] text-slate-400">${this._formatDateTimeIST(n.created_at)}</span>
+                    <button type="button" onclick="App.deleteRecordComment('${n.id}')" title="Delete Comment" class="text-slate-300 hover:text-rose-600 transition text-xs font-bold">×</button>
+                  </div>
+                </div>
+                <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-line pl-7">${this._escapeHtml(n.body)}</p>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  async submitRecordComment(relatedType, relatedId) {
+    const input = document.getElementById('record-comment-input');
+    const body = input?.value?.trim();
+    if (!body) return;
+    const btn = document.getElementById('btn-post-comment');
+    if (btn) { btn.disabled = true; btn.textContent = 'Posting...'; }
+    try {
+      await API.createNote({ body, related_type: relatedType, related_id: relatedId });
+      this.showToast('Comment posted');
+      await this.setRecordTab('timeline');
+    } catch (e) {
+      this.showToast(`Failed to post comment: ${e.message}`, null, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Post Comment'; }
+    }
+  },
+
+  async deleteRecordComment(noteId) {
+    try {
+      await API.deleteNote(noteId);
+      this.showToast('Comment removed');
+      await this.setRecordTab('timeline');
+    } catch (e) {
+      this.showToast(`Could not delete comment: ${e.message}`, null, true);
+    }
   },
 
   renderTouchpointCardHtml(tp) {

@@ -1,10 +1,17 @@
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel
 from typing import Optional
 import uuid
 from datetime import date, timedelta
 from ..database import get_db, resolve_scoped_actor
 from ..models import TaskCreate, TouchpointCreate
 from .audits import record_audit
+
+
+class NoteCreate(BaseModel):
+    body: str
+    related_type: str  # 'deal', 'company', 'contact'
+    related_id: str
 
 router = APIRouter(prefix="/api/activities", tags=["Activities"])
 
@@ -38,6 +45,63 @@ def create_task(payload: TaskCreate, x_user_id: Optional[str] = Header(default=N
         """, (tid, payload.subject, payload.due_at, payload.priority, payload.status, effective_owner, payload.related_type, payload.related_id))
         record_audit(conn, entity=payload.related_type or "task", entity_id=payload.related_id or tid, action="Created Task", diff={"subject": payload.subject, "due_at": payload.due_at}, user_id=effective_owner)
         return {"id": tid, "status": "created"}
+
+
+@router.get("/notes")
+def list_notes(related_type: str, related_id: str):
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT n.*, u.name AS user_name
+            FROM notes n
+            LEFT JOIN users u ON n.user_id = u.id
+            WHERE n.related_type = ? AND n.related_id = ?
+            ORDER BY n.created_at DESC
+            """,
+            (related_type, related_id),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+@router.post("/notes")
+def create_note(payload: NoteCreate, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    body = (payload.body or "").strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Comment cannot be empty")
+    nid = f"nt_{uuid.uuid4().hex[:8]}"
+    uid = actor["id"] if actor else None
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO notes (id, body, related_type, related_id, user_id) VALUES (?, ?, ?, ?, ?)",
+            (nid, body, payload.related_type, payload.related_id, uid),
+        )
+        record_audit(
+            conn,
+            entity=payload.related_type,
+            entity_id=payload.related_id,
+            action="Added Comment",
+            diff={"comment": body[:120]},
+            user_id=uid,
+        )
+        row = conn.execute(
+            "SELECT n.*, u.name AS user_name FROM notes n LEFT JOIN users u ON n.user_id = u.id WHERE n.id = ?",
+            (nid,),
+        ).fetchone()
+        return dict(row)
+
+
+@router.delete("/notes/{note_id}")
+def delete_note(note_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Comment not found")
+        if actor and actor["is_member"] and row["user_id"] != actor["id"]:
+            raise HTTPException(status_code=403, detail="Can only delete your own comments")
+        conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        return {"status": "deleted", "id": note_id}
 
 @router.patch("/tasks/{task_id}/toggle")
 def toggle_task(task_id: str, x_user_id: Optional[str] = Header(default=None)):
