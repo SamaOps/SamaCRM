@@ -445,7 +445,7 @@ const App = {
       const manualCnt = scopePool.length - trackerCnt;
       originSelect.innerHTML = `
         <option value="all">All Sources (${scopePool.length})</option>
-        <option value="tracker">SamaTracker (${trackerCnt})</option>
+        <option value="tracker">Sheet Sync (${trackerCnt})</option>
         <option value="manual">Manual (${manualCnt})</option>
       `;
       originSelect.value = prev;
@@ -647,12 +647,13 @@ const App = {
   },
 
   isFromTracker(sourceStr) {
-    return (sourceStr || '').toLowerCase().includes('samatracker');
+    const s = (sourceStr || '').toLowerCase();
+    return s.includes('google sheet') || s.includes('samatracker');
   },
 
   getSourceBadgeHtml(sourceStr) {
     if (this.isFromTracker(sourceStr)) {
-      return `<span class="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap" title="${sourceStr}"><span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>SamaTracker</span>`;
+      return `<span class="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap" title="${sourceStr}"><span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>Sheet Sync</span>`;
     }
     return `<span class="text-[9px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/70 whitespace-nowrap">Manual CRM</span>`;
   },
@@ -847,7 +848,7 @@ const App = {
 
               const donationBadge = this.getDonationBadgeHtml(d.donation_type);
               const sourceTag = this.isFromTracker(d.source)
-                ? `<span class="inline-flex items-center gap-1 text-[10px] font-medium text-teal-700" title="${d.source}"><span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>SamaTracker</span>`
+                ? `<span class="inline-flex items-center gap-1 text-[10px] font-medium text-teal-700" title="${d.source}"><span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>Sheet Sync</span>`
                 : `<span class="text-[10px] text-slate-400 font-medium">Manual</span>`;
 
               const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';

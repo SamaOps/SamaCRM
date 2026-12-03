@@ -260,15 +260,15 @@ INSERT INTO pipelines (id, name, description, is_default) VALUES
     ('grants', 'Grants / Fundraising / Fellowship Tracker', 'Philanthropic foundations, institutional grant cycles & fellowship awards', FALSE)
 ON CONFLICT (id) DO NOTHING;
 
--- Lifecycle Stages (NGO Focused with 2-Step Donation Milestones)
+-- Lifecycle Stages (Aligned with Google Outreach Sheet + NGO & Grants)
 INSERT INTO stages (id, pipeline_id, name, color, probability, stage_order, stage_type) VALUES
-    ('corp_s1', 'corporate', 'Identified / Prospecting', '#64748b', 10, 1, 'open'),
-    ('corp_s2', 'corporate', 'Initial Outreach / Pitch Sent', '#0ea5e9', 25, 2, 'open'),
-    ('corp_s3', 'corporate', 'Follow-up & Alignment Call', '#8b5cf6', 45, 3, 'open'),
-    ('corp_s4', 'corporate', 'CSR Proposal / MoU Submitted', '#f59e0b', 75, 4, 'open'),
-    ('corp_s5', 'corporate', 'First Donation / Grant Received', '#10b981', 100, 5, 'won'),
-    ('corp_s6', 'corporate', 'Multiple / Recurring Contributions Received', '#059669', 100, 6, 'won'),
-    ('corp_s7', 'corporate', 'Outreach Paused / Not Aligned', '#ef4444', 0, 7, 'lost'),
+    ('corp_s1', 'corporate', 'Warm', '#0ea5e9', 35, 1, 'open'),
+    ('corp_s2', 'corporate', 'Waiting on them', '#8b5cf6', 50, 2, 'open'),
+    ('corp_s3', 'corporate', 'Hot', '#f59e0b', 75, 3, 'open'),
+    ('corp_s4', 'corporate', 'Gone quiet', '#64748b', 20, 4, 'open'),
+    ('corp_s5', 'corporate', 'Existing partner', '#10b981', 100, 5, 'won'),
+    ('corp_s6', 'corporate', 'Parked', '#94a3b8', 10, 6, 'open'),
+    ('corp_s7', 'corporate', 'Declined', '#ef4444', 0, 7, 'lost'),
     ('ngo_s1', 'ngo', 'Referral / Identified', '#64748b', 10, 1, 'open'),
     ('ngo_s2', 'ngo', 'Initial Connect & Capability Review', '#0ea5e9', 25, 2, 'open'),
     ('ngo_s3', 'ngo', 'Synergy Call & Field Due Diligence', '#8b5cf6', 50, 3, 'open'),

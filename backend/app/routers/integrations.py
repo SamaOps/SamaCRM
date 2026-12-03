@@ -11,8 +11,15 @@ from pydantic import BaseModel
 from ..database import get_db, resolve_scoped_actor
 from ..services.gemini_service import gemini_service
 from ..services.tracker_sync_service import sync_from_tracker, get_tracker_feed_data
+from ..services.sheet_sync_service import sync_from_google_sheet
 
-router = APIRouter(prefix="/api/integrations", tags=["Integrations & Tracker Sync"])
+router = APIRouter(prefix="/api/integrations", tags=["Integrations & Sheet Sync"])
+
+
+@router.post("/sheet-sync")
+def trigger_sheet_sync(clear_samatracker: bool = False):
+    """Syncs Partner Organizations, Contacts, Initiatives, Meetings, and Tasks from the live Google Sheet."""
+    return sync_from_google_sheet(clear_samatracker=clear_samatracker)
 
 class ConversationIngestRequest(BaseModel):
     raw_text: str
