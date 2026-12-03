@@ -4,13 +4,11 @@ import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
 from ..models import DealCreate, DealUpdate
-from ..services.tracker_sync_service import maybe_auto_sync_in_background
 
 router = APIRouter(prefix="/api/deals", tags=["Deals"])
 
 @router.get("")
 def list_deals(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
-    maybe_auto_sync_in_background(max_slots=6)
     actor = resolve_scoped_actor(x_user_id)
     effective_owner = actor["id"] if (actor and actor["is_member"]) else owner_id
     with get_db() as conn:
