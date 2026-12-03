@@ -45,4 +45,32 @@ class Settings(BaseModel):
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", _DEFAULT_CLIENT_ID)
     GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
+    # --- Security ---
+    # Secret used to sign login sessions. MUST be set in production (any long random string).
+    SESSION_SECRET: str = os.getenv("SESSION_SECRET", "")
+    SESSION_TTL_HOURS: int = int(os.getenv("SESSION_TTL_HOURS", "168"))  # 7 days
+    # Only these email domains can sign in / be auto-onboarded (existing users in the DB can always sign in).
+    ALLOWED_EMAIL_DOMAINS: str = os.getenv("ALLOWED_EMAIL_DOMAINS", "thesama.in")
+    # Optional: comma-separated emails that start as Admin when their account is first created.
+    # After that, roles are managed in Settings → Team (stored in the database).
+    ADMIN_EMAILS: str = os.getenv("ADMIN_EMAILS", "")
+    # Password-less "type your email" login. Only for local development. Never enable in production.
+    ALLOW_DEV_LOGIN: bool = os.getenv("ALLOW_DEV_LOGIN", "0").strip().lower() in ("1", "true", "yes")
+    # Comma-separated list of browser origins allowed to call the API cross-origin (same-origin always works).
+    ALLOWED_ORIGINS: str = os.getenv("ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080")
+    # Key for encrypting stored mailbox app passwords (falls back to a key derived from SESSION_SECRET).
+    DATA_ENCRYPTION_KEY: str = os.getenv("DATA_ENCRYPTION_KEY", "")
+
+    # --- Outreach sheet import ---
+    OUTREACH_SHEET_ID: str = os.getenv("OUTREACH_SHEET_ID", "19Ygg1LcayxiJy4yS_KZMfZim68C84NdcSIb0daBQqds")
+
+    def allowed_domains(self):
+        return [d.strip().lower().lstrip("@") for d in self.ALLOWED_EMAIL_DOMAINS.split(",") if d.strip()]
+
+    def admin_emails(self):
+        return [e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()]
+
+    def allowed_origins(self):
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
 settings = Settings()

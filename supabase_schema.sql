@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS stages (
     color TEXT NOT NULL,
     probability INTEGER DEFAULT 0,
     stage_order INTEGER NOT NULL,
-    stage_type TEXT CHECK (stage_type IN ('open', 'won', 'lost')) DEFAULT 'open'
+    stage_type TEXT CHECK (stage_type IN ('open', 'won', 'lost', 'parked')) DEFAULT 'open',
+    master_group INTEGER,
+    milestone TEXT
 );
 
 CREATE TABLE IF NOT EXISTS companies (
@@ -242,47 +244,26 @@ CREATE TABLE IF NOT EXISTS email_ignore_rules (
 
 -- Users (9 Authorized Sama Team Members)
 INSERT INTO users (id, name, email, role, avatar) VALUES
-    ('u_ganesh', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&crop=faces'),
-    ('u_brendon', 'Brendon Fernandes', 'brendon@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=faces'),
-    ('u_aritra', 'Aritro', 'aritra@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop&crop=faces'),
-    ('u_manisha', 'Manisha', 'manisha@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces'),
-    ('u_sahil', 'Sahil', 'sahil@thesama.in', 'Admin', 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=100&h=100&fit=crop&crop=faces'),
-    ('u_chelsy', 'Chelsy', 'chelsy@thesama.in', 'Member', 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&h=100&fit=crop&crop=faces'),
-    ('u_soumili', 'Soumili', 'soumili@thesama.in', 'Member', 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=100&h=100&fit=crop&crop=faces'),
-    ('u_shweta', 'Shweta', 'shweta@thesama.in', 'Member', 'https://images.unsplash.com/photo-1548142813-c348350df52b?w=100&h=100&fit=crop&crop=faces'),
-    ('u_bhavik', 'Bhavik', 'bhavik@thesama.in', 'Member', 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&h=100&fit=crop&crop=faces')
+    ('u_ganesh', 'Ganesh Pawar', 'ganesh@thesama.in', 'Admin', NULL),
+    ('u_brendon', 'Brendon Fernandes', 'brendon@thesama.in', 'Admin', NULL),
+    ('u_aritra', 'Aritro', 'aritra@thesama.in', 'Admin', NULL),
+    ('u_manisha', 'Manisha', 'manisha@thesama.in', 'Admin', NULL),
+    ('u_sahil', 'Sahil', 'sahil@thesama.in', 'Admin', NULL),
+    ('u_chelsy', 'Chelsy', 'chelsy@thesama.in', 'Member', NULL),
+    ('u_soumili', 'Soumili', 'soumili@thesama.in', 'Member', NULL),
+    ('u_shweta', 'Shweta', 'shweta@thesama.in', 'Member', NULL),
+    ('u_bhavik', 'Bhavik', 'bhavik@thesama.in', 'Member', NULL)
 ON CONFLICT (id) DO NOTHING;
 
 -- Pipelines
 INSERT INTO pipelines (id, name, description, is_default) VALUES
-    ('corporate', 'Corporate Outreach', 'CSR partnerships, corporate sponsorship, laptop/hardware drives & employee volunteering', TRUE),
-    ('ngo', 'NGO Implementation Partners', 'Grassroots co-delivery partners, community orgs & MoU alliances', FALSE),
-    ('grants', 'Grants / Fundraising / Fellowship Tracker', 'Philanthropic foundations, institutional grant cycles & fellowship awards', FALSE)
+    ('corporate', 'Corporate Outreach', 'CSR funds, laptop/device donations and employee volunteering', TRUE),
+    ('ngo', 'NGO Implementation Partners', 'Grassroots co-delivery partners, community organisations and MoUs', FALSE),
+    ('grants', 'Grants / Fundraising / Fellowships', 'Foundations, institutional grant cycles and fellowship applications', FALSE)
 ON CONFLICT (id) DO NOTHING;
 
--- Lifecycle Stages (Aligned with Google Outreach Sheet + NGO & Grants)
-INSERT INTO stages (id, pipeline_id, name, color, probability, stage_order, stage_type) VALUES
-    ('corp_s1', 'corporate', 'Warm', '#0ea5e9', 35, 1, 'open'),
-    ('corp_s2', 'corporate', 'Waiting on them', '#8b5cf6', 50, 2, 'open'),
-    ('corp_s3', 'corporate', 'Hot', '#f59e0b', 75, 3, 'open'),
-    ('corp_s4', 'corporate', 'Gone quiet', '#64748b', 20, 4, 'open'),
-    ('corp_s5', 'corporate', 'Existing partner', '#10b981', 100, 5, 'won'),
-    ('corp_s6', 'corporate', 'Parked', '#94a3b8', 10, 6, 'open'),
-    ('corp_s7', 'corporate', 'Declined', '#ef4444', 0, 7, 'lost'),
-    ('ngo_s1', 'ngo', 'Referral / Identified', '#64748b', 10, 1, 'open'),
-    ('ngo_s2', 'ngo', 'Initial Connect & Capability Review', '#0ea5e9', 25, 2, 'open'),
-    ('ngo_s3', 'ngo', 'Synergy Call & Field Due Diligence', '#8b5cf6', 50, 3, 'open'),
-    ('ngo_s4', 'ngo', 'MoU & Alliance Drafted', '#f59e0b', 75, 4, 'open'),
-    ('ngo_s5', 'ngo', 'Active Implementation Partner Onboarded', '#10b981', 100, 5, 'won'),
-    ('ngo_s6', 'ngo', 'Multi-Region Program Expansion', '#059669', 100, 6, 'won'),
-    ('ngo_s7', 'ngo', 'Partnership Paused', '#ef4444', 0, 7, 'lost'),
-    ('grant_s1', 'grants', 'Opportunity Identified / RFP Sourced', '#64748b', 10, 1, 'open'),
-    ('grant_s2', 'grants', 'Concept Note / LOI Submitted', '#0ea5e9', 25, 2, 'open'),
-    ('grant_s3', 'grants', 'Shortlisted & Under Review', '#8b5cf6', 50, 3, 'open'),
-    ('grant_s4', 'grants', 'Full Application / Due Diligence', '#f59e0b', 75, 4, 'open'),
-    ('grant_s5', 'grants', 'First Grant Disbursed / Awarded', '#10b981', 100, 5, 'won'),
-    ('grant_s6', 'grants', 'Multi-Year Grant / Renewal Partner', '#059669', 100, 6, 'won'),
-    ('grant_s7', 'grants', 'Application Declined / Not Selected', '#ef4444', 0, 7, 'lost')
-ON CONFLICT (id) DO NOTHING;
+-- Lifecycle stages, the contributions ledger, NGO fields and indexes are created by the
+-- versioned migrations in backend/app/migrations.py (run automatically on server start),
+-- so SQLite (local) and Supabase (production) always share one definition.
 
 -- Fresh Start: Products / programs are created by the team as needed (0 dummy records)

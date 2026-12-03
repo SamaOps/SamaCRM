@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from typing import Any, Dict, List, Optional
 import json
 import uuid
+from ..security import encrypt_secret
 from ..database import get_db, resolve_scoped_actor
 from .audits import record_audit
 from ..services.email_service import (
@@ -168,7 +169,9 @@ def get_connected_account(
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
 ):
     actor = resolve_scoped_actor(x_user_id)
-    uid = actor["id"] if actor else "u_ganesh"
+    if not actor:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    uid = actor["id"]
     with get_db() as conn:
         row = conn.execute(
             """
@@ -200,7 +203,8 @@ def connect_email_account(
         existing = conn.execute(
             "SELECT id, app_password FROM email_accounts WHERE id = ?", (acc_id,)
         ).fetchone()
-        pw = payload.app_password if payload.app_password else (existing["app_password"] if existing else None)
+        # App passwords are encrypted at rest (see security.encrypt_secret)
+        pw = encrypt_secret(payload.app_password.replace(" ", "")) if payload.app_password else (existing["app_password"] if existing else None)
         if existing:
             conn.execute(
                 """
@@ -261,7 +265,9 @@ def sync_mailbox(
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
 ):
     actor = resolve_scoped_actor(x_user_id)
-    uid = actor["id"] if actor else "u_ganesh"
+    if not actor:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    uid = actor["id"]
     with get_db() as conn:
         acc = conn.execute(
             "SELECT * FROM email_accounts WHERE user_id = ? LIMIT 1", (uid,)
@@ -580,7 +586,9 @@ def create_contact_from_email(
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
 ):
     actor = resolve_scoped_actor(x_user_id)
-    owner_id = actor["id"] if actor else "u_ganesh"
+    if not actor:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    owner_id = actor["id"]
     with get_db() as conn:
         row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
         if not row:

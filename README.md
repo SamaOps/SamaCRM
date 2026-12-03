@@ -1,83 +1,136 @@
-# Sama CRM - Outreach Tracker
+# Sama CRM
 
-A dynamic pipeline-first CRM modeled on **Zoho Bigin**, with a modern FastAPI backend, SQLite persistent database (WAL mode), real-time REST API, and native **Google Gemini 3.8 Flash** RAG Copilot integration.
+Partnership CRM for Sama, modelled on Zoho Bigin and written in NGO language: partners are
+**onboarded**, contributions are **received**, and nothing is ever a "deal won".
 
----
+Stack: FastAPI · Postgres on Supabase (SQLite for local development) · plain JavaScript UI.
 
-## Architecture Overview
+## Pipelines and stages
+
+| Corporate Outreach | NGO Implementation Partners | Grants / Fundraising / Fellowships |
+|---|---|---|
+| Identified | Identified / referred | Opportunity found |
+| Reached out | Intro call | Eligibility check |
+| In conversation | Capability review & due diligence | Concept note / LOI sent |
+| Meeting held | MoU in progress | Full application submitted |
+| Proposal shared | **Partner onboarded** | Under review / shortlisted |
+| Commitment confirmed | Active implementation | Awarded (funds pending) |
+| **First contribution received** | Expanded / renewed | **First tranche received** |
+| **Repeat partner** | *Paused / not a fit* | **Multiple tranches / renewed** |
+| *Not now / revisit later* · *Declined* | | *Not applying* · *Not selected* |
+
+- **Temperature** (Hot / Warm / Waiting on them / Gone quiet) is a separate field, not a stage.
+- **Contribution types** are multi-select: laptops & devices, CSR funds, employee volunteering,
+  programme sponsorship, grant, research / MoU, pro bono, e-waste, apprenticeships. The board filter
+  answers "laptops only / funds only / laptops + funds".
+- **Contributions ledger**: every donation received is a row (devices, ₹, volunteer hours, date,
+  acknowledgement / 80G receipt). Recording the first one moves the record to *First contribution
+  received*; a second moves it to *Repeat partner*. A thank-you task is created automatically.
+- Stage definitions live in one place: `backend/app/constants.py`.
+
+## Nothing hardcoded: Settings (admins)
+
+Everything that used to be in code lives in the database and is edited in **Settings**:
+
+- **Pipelines & stages**: create, rename, recolour or delete pipelines (when empty); add/edit stages with type
+  (active / onboarded / not now / closed), their column on the "All pipelines" board, and which stage receives a
+  first or repeat contribution.
+- **Dropdown lists**: contribution types (colour, short label, unit, counts-as-funds, words that identify it in
+  the sheet), temperatures, priorities, decline / not-now reasons, organisation types, tracks (→ pipeline),
+  outreach channels, board columns. Renaming a value updates every record that uses it; hiding keeps history.
+- **Programmes**: Sama Saathi, DigiKendra, Renew Desk… with usage counts.
+- **Team**: add members, set Admin/Member, turn access off, and the names used for them in the sheets
+  (e.g. "Aritro") so imports assign owners correctly.
+- **Sheet import & defaults**: default pipeline, follow-up and "gone quiet" days, Google Sheet id and tab ids,
+  the text patterns the importer uses, and a **data check** showing how many sheet cells are stored in the CRM.
+
+First-run values come from `backend/app/constants.py` (migration 002 copies them into the database once).
+
+## Same as the sheets
+
+- **Sheet view** shows live CRM data with the exact columns of *Sama Accounts: Consolidated View*
+  (Summary · Existing partners · Prospects · Meetings & calls) and *Outreach Tracker* (one tab per owner).
+  Rows open the record; **Download .xlsx** regenerates the workbook from current data.
+- Every imported row is kept verbatim (`sheet_rows`) and shown on the record under "Show the original sheet rows".
+
+## Importing the outreach sheets
+
+Admins: avatar menu → **Import outreach sheet**.
+
+1. **Upload .xlsx** (recommended): the consolidated view (Summary, Existing partners, Prospects,
+   Meetings & calls) and optionally *Outreach Tracker - Active Conversations* (per-owner tabs with
+   emails, phones and P0–P2 priority).
+2. **From Google Sheets**: only while the sheet is shared "anyone with the link".
+
+Command line: `cd backend && python3 import_sheets.py consolidated.xlsx tracker.xlsx`.
+
+What the import creates: organisations, one contact per person, partnership records with the stage
+mapped from the sheet plus evidence (meeting held, proposal sent), temperature, priority,
+contribution types, programmes, next step + task, the dated timeline (follow-ups, tracker notes,
+team-chat updates), meetings, upcoming meetings as tasks, contributions where the sheet records a
+handover count, and the Summary tab's "decisions needed from leadership".
+
+It is safe to re-run. Records are matched by organisation; anything the team edited in the CRM
+after the last import keeps its changes (the sheet only fills blanks and adds new timeline entries).
+
+## Security
+
+- Sign-in is Google only. The token's audience is verified and new accounts are limited to
+  `ALLOWED_EMAIL_DOMAINS`. Every API call needs a signed session (`Authorization: Bearer …`);
+  the server sets the acting user itself, so it cannot be spoofed from the browser.
+- Members see and edit only their own records; admins manage stages, users and imports.
+- Mailbox app passwords are encrypted at rest.
+- Password-less email login exists for local development only (`ALLOW_DEV_LOGIN=1`).
+
+Required in production: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`. See `backend/.env.example`.
+
+## Database
+
+Schema changes are versioned migrations in `backend/app/migrations.py`; they run automatically on
+start (SQLite and Postgres) and are recorded in `schema_migrations`. The `deals` table name is kept
+for compatibility; it stores partnership / application records.
+
+## Speed
+
+- **One request for the first screen.** After sign-in the app calls `GET /api/bootstrap`, which reads
+  partnerships, contacts, organisations, tasks, emails and the Home overview in parallel on pooled
+  database connections (before: about 12 separate calls, each opening a new database connection).
+- **Pooled, low-round-trip database access.** Connections are reused (`DB_POOL_MAX`). Reads run without
+  BEGIN/COMMIT, and writes still run in one transaction per request. Lists and settings are cached in
+  memory for 30 s and refreshed as soon as an admin changes them.
+- **Fast first paint.** Tailwind is prebuilt (`frontend/css/tailwind.css`, ~8 KB gzipped) instead of
+  being compiled in the browser on every load. Assets carry a content hash (`?v=`) and are cached for a year.
+  Responses are gzipped.
+- **Instant repeat visits.** The last loaded data is kept in this browser (cleared on sign-out or when
+  another person signs in), drawn at once, then refreshed. Only the screen on display is drawn.
+  Switching pipeline or owner filters happens in the browser with no server call.
+- **Sign-in.** The Google button appears as soon as Google's script loads (a placeholder holds its place).
+  One Tap is offered, and errors (wrong domain, blocked script) show in the card with a retry.
+  Google ID tokens are verified locally against Google's cached keys.
+
+After changing classes in `index.html` or `js/*.js`, rebuild the CSS and asset versions:
 
 ```
-                      ┌───────────────────────────────────────────────┐
-                      │              Browser Client (UI)              │
-                      │  - Bigin Kanban Drag-and-Drop (Stages)        │
-                      │  - Record Slide-Over (Stage Chevrons)         │
-                      │  - Gemini 3.8 Flash Assistant Drawer          │
-                      │  - Dynamic Contacts, Deals, Accounts          │
-                      └───────────────────────┬───────────────────────┘
-                                              │ HTTP / JSON
-                                              ▼
-                      ┌───────────────────────────────────────────────┐
-                      │          FastAPI Server (Port 8080)           │
-                      │  - REST API Routers (/api/deals, /contacts)   │
-                      │  - Static Asset Server (Serves UI directly)   │
-                      └───────────────┬───────────────┬───────────────┘
-                                      │               │
-                      ┌───────────────▼────────┐  ┌───▼────────────────────────┐
-                      │    SQLite Database     │  │  Gemini 3.8 Flash Engine   │
-                      │  - WAL Mode, ACID      │  │  - RAG CRM Grounding       │
-                      │  - Auto-seeded Records │  │  - Multi-Channel Generator │
-                      │  - Foreign Keys        │  │  - Agentic Action Executor │
-                      └────────────────────────┘  └────────────────────────────┘
+./frontend/build/build.sh
 ```
 
----
+## Run locally
 
-## Key Features
-
-1. **Bigin Pipeline Core:**
-   - Multi-pipeline switcher: *Outreach Pipeline*, *Partnerships Pipeline*, and *Master Pipeline*.
-   - Drag-and-drop deal progression with stage confirmation modals for Won (celebration & amount confirmation) and Lost (mandatory Bigin loss reasons).
-   - Record Slide-Over with clickable stage progress chevrons, historical touchpoint stream, and team task assignment.
-2. **Dynamic Data (No Hardcoding):**
-   - Full CRUD for Deals, Contacts, Companies, Tasks, and Users.
-   - Dynamic user switcher: instantly switch between team members (Sahil - Admin, Aritra, Ganesh, Priya, David).
-   - Duplicate contact detection on email/phone.
-3. **Gemini 3.8 Flash AI Copilot:**
-   - **RAG CRM Grounding:** Chatbot queries real-time database state to answer questions about at-risk deals, pipeline health, and past customer interactions.
-   - **Agentic Actions:** Gemini can automatically execute database updates directly from natural language commands (e.g. *"Schedule a follow-up task for Marcus Chen on Monday"*).
-   - **Deal Health Predictor:** Analyzes velocity and past touchpoints to calculate win probability scores and highlight risk factors.
-   - **Outreach Generator:** Creates bespoke Email, LinkedIn, and WhatsApp copy tailored to the prospect's industry and previous meeting notes.
-
----
-
-## Quick Start
-
-### 1. Start the Server
 ```bash
-cd /Users/sama/Desktop/Tracker/CRM
-./start.sh
-```
-Or directly with Python:
-```bash
-cd /Users/sama/Desktop/Tracker/CRM/backend
-python3 run.py
+pip install -r requirements.txt
+cd backend
+cp .env.example .env      # fill in values; ALLOW_DEV_LOGIN=1 is fine locally
+python3 run.py            # http://localhost:8080
 ```
 
-### 2. Access the Application
-Open your browser at:
-👉 **[http://localhost:8080](http://localhost:8080)**
+## API (selection)
 
----
-
-## API Reference
-
-- `GET /api/health` — Service health & active Gemini model.
-- `GET /api/deals?pipeline_id={id}` — Filter deals by pipeline or owner.
-- `POST /api/deals` — Create new deal.
-- `PATCH /api/deals/{id}` — Update deal amount, stage, or closing date.
-- `GET /api/contacts` — List contacts with search and unreached filter.
-- `POST /api/contacts` — Create contact with duplicate email prevention.
-- `POST /api/activities/touchpoints` — Log touchpoint with +3-day auto-cadence task.
-- `POST /api/ai/chat` — Gemini 3.8 Flash RAG Chatbot with agentic function calling.
-- `POST /api/ai/draft-outreach` — Multi-channel customized outreach generator.
-- `POST /api/ai/analyze-deal` — Deal health, risk factors, and win probability scoring.
+- `GET /api/deals?pipeline_id=` — records with stage, temperature, priority, contribution totals
+- `PATCH /api/deals/{id}` — stage, temperature, priority, contribution_types, next_step, leadership ask…
+- `GET|POST|PATCH|DELETE /api/contributions` — contributions ledger; `GET /api/contributions/impact`
+- `GET /api/reports/home` — My day: meetings, leadership asks, gone quiet, pipeline at a glance
+- `POST /api/integrations/sheet-import`, `POST /api/integrations/sheet-import/upload` — admin import
+- `GET /api/integrations/sheet-import/coverage` — data check (sheet cells stored in CRM fields)
+- `GET /api/exports/{consolidated|tracker}/rows|download` — sheet layouts from live data / .xlsx
+- `/api/settings/*`, `POST|PATCH|DELETE /api/pipelines` — lists, app settings, team, programmes, pipelines
+- `PATCH /api/contacts/{id}`, `PATCH /api/companies/{id}`, `PATCH /api/activities/tasks/{id}` — edits

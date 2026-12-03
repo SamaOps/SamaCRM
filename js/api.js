@@ -2,36 +2,115 @@
 const API_BASE = '/api';
 
 const API = {
-  async req(endpoint, options = {}) {
+  getSession() {
     try {
-      let authHeaders = {};
-      try {
-        const stored = localStorage.getItem('sama_crm_session');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && parsed.user && parsed.user.id) {
-            authHeaders['X-User-Id'] = parsed.user.id;
-          }
-        }
-      } catch (_) {}
-      const res = await fetch(`${API_BASE}${endpoint}`, {
-        headers: { 'Content-Type': 'application/json', ...authHeaders, ...options.headers },
-        ...options,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ detail: res.statusText }));
-        throw new Error(err.detail || 'Request failed');
-      }
-      return await res.json();
-    } catch (e) {
-      console.warn(`API Error [${endpoint}]:`, e);
-      throw e;
+      const stored = localStorage.getItem('sama_crm_session');
+      return stored ? JSON.parse(stored) : null;
+    } catch (_) {
+      return null;
     }
   },
 
+  getToken() {
+    const s = this.getSession();
+    return s && s.token ? s.token : null;
+  },
+
+  async req(endpoint, options = {}) {
+    const token = this.getToken();
+    const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+    let res;
+    try {
+      res = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...authHeaders, ...(options.headers || {}) },
+      });
+    } catch (e) {
+      console.warn(`API network error [${endpoint}]:`, e);
+      throw new Error('Could not reach the server. Check your connection.');
+    }
+    if (res.status === 401 && !endpoint.startsWith('/auth/')) {
+      // Session missing/expired/revoked: back to the sign-in screen
+      localStorage.removeItem('sama_crm_session');
+      if (typeof App !== 'undefined' && typeof App.handleSessionExpired === 'function') App.handleSessionExpired();
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      const detail = Array.isArray(err.detail) ? err.detail.map(d => d.msg).join('; ') : err.detail;
+      throw new Error(detail || 'Request failed');
+    }
+    return await res.json();
+  },
+
+  // Everything the first screen needs, in one request
+  getBootstrap(includeMeta = true) {
+    return this.req(`/bootstrap?include_meta=${includeMeta ? 'true' : 'false'}`);
+  },
+
   // Deals
-  getDeals(pipelineId = 'corporate', ownerId = 'all') {
-    return this.req(`/deals?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
+  getDeals(pipelineId = 'master', ownerId = 'all') {
+    const qs = new URLSearchParams({ pipeline_id: pipelineId || 'master', owner_id: ownerId || 'all' });
+    return this.req(`/deals?${qs.toString()}`);
+  },
+  getDealSheetRows(id) {
+    return this.req(`/deals/${id}/sheet-rows`);
+  },
+
+  // Settings (admins): lists, app settings, pipelines, team, programmes
+  getLookups(includeInactive = false) {
+    return this.req(`/settings/lookups${includeInactive ? '?include_inactive=true' : ''}`);
+  },
+  createLookup(data) {
+    return this.req('/settings/lookups', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updateLookup(id, data) {
+    return this.req(`/settings/lookups/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  hideLookup(id) {
+    return this.req(`/settings/lookups/${id}`, { method: 'DELETE' });
+  },
+  getAppSettings() {
+    return this.req('/settings/app');
+  },
+  updateAppSettings(values) {
+    return this.req('/settings/app', { method: 'PUT', body: JSON.stringify({ values }) });
+  },
+  createPipeline(data) {
+    return this.req('/pipelines', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updatePipeline(id, data) {
+    return this.req(`/pipelines/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  deletePipeline(id) {
+    return this.req(`/pipelines/${id}`, { method: 'DELETE' });
+  },
+  createUser(data) {
+    return this.req('/users', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updateUser(id, data) {
+    return this.req(`/settings/users/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  updateProgramme(id, data) {
+    return this.req(`/settings/programmes/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  updateContact(id, data) {
+    return this.req(`/contacts/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  updateCompany(id, data) {
+    return this.req(`/companies/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  updateTask(id, data) {
+    return this.req(`/activities/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+
+  // "Same as the sheets": live data in the workbook layouts
+  getSheetLayout(layout) {
+    return this.req(`/exports/${layout}/rows`);
+  },
+  getSheetDownloadUrl(layout) {
+    const t = this.getToken();
+    return `${API_BASE}/exports/${layout}/download${t ? `?token=${encodeURIComponent(t)}` : ''}`;
   },
   getDeal(id) {
     return this.req(`/deals/${id}`);
@@ -209,7 +288,12 @@ const API = {
     return this.req(`/documents/${docId}`, { method: 'DELETE' });
   },
   getDocumentDownloadUrl(docId, inline = false) {
-    return `${BASE_URL}/documents/${docId}/download${inline ? '?inline=1' : ''}`;
+    // Opened in a new tab (no headers), so the session token goes in the query string for this GET only
+    const qs = new URLSearchParams();
+    if (inline) qs.append('inline', '1');
+    const t = this.getToken();
+    if (t) qs.append('token', t);
+    return `${API_BASE}/documents/${docId}/download?${qs.toString()}`;
   },
 
   // HubSpot-Style Emails & Conversations
@@ -244,6 +328,45 @@ const API = {
   },
   createContactFromEmail(emailId, data = {}) {
     return this.req(`/emails/${emailId}/create-contact`, { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  // Contributions ledger (laptops, funds, volunteering hours, grant tranches)
+  getMeta() {
+    return this.req('/contributions/meta');
+  },
+  getContributions(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.append(k, v); });
+    return this.req(`/contributions?${qs.toString()}`);
+  },
+  createContribution(data) {
+    return this.req('/contributions', { method: 'POST', body: JSON.stringify(data) });
+  },
+  updateContribution(id, data) {
+    return this.req(`/contributions/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  deleteContribution(id) {
+    return this.req(`/contributions/${id}`, { method: 'DELETE' });
+  },
+  getImpact(pipelineId = '') {
+    return this.req(`/contributions/impact${pipelineId ? `?pipeline_id=${pipelineId}` : ''}`);
+  },
+  getHomeOverview() {
+    return this.req('/reports/home');
+  },
+
+  // Outreach sheet import (admins)
+  importSheetFromGoogle() {
+    return this.req('/integrations/sheet-import', { method: 'POST', body: JSON.stringify({}) });
+  },
+  importSheetFiles(files) {
+    return this.req('/integrations/sheet-import/upload', { method: 'POST', body: JSON.stringify({ files }) });
+  },
+  getImportCoverage() {
+    return this.req('/integrations/sheet-import/coverage');
+  },
+  getImportHistory() {
+    return this.req('/integrations/sheet-import/history');
   },
 
   // Audit Log

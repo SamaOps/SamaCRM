@@ -3,7 +3,8 @@ from typing import List, Optional
 import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
-from ..models import CompanyCreate
+from ..models import CompanyCreate, CompanyPatch
+from .audits import record_audit
 
 router = APIRouter(prefix="/api/companies", tags=["Companies"])
 
@@ -49,8 +50,37 @@ def create_company(payload: CompanyCreate, x_user_id: Optional[str] = Header(def
         """, (cid, payload.name, payload.website, payload.industry, payload.size, payload.location, effective_owner, json.dumps(payload.tags)))
         return {"id": cid, "status": "created"}
 
-@router.delete("/{company_id}")
-def delete_company(company_id: str):
+@router.patch("/{company_id}")
+def update_company(company_id: str, payload: CompanyPatch, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    updates = payload.dict(exclude_unset=True)
     with get_db() as conn:
+        co = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if not co:
+            raise HTTPException(status_code=404, detail="Organisation not found")
+        if actor and actor["is_member"]:
+            mine = co.get("owner_id") == actor["id"] or conn.execute("SELECT id FROM deals WHERE company_id = ? AND owner_id = ?", (company_id, actor["id"])).fetchone()
+            if not mine:
+                raise HTTPException(status_code=403, detail="You can only edit organisations you work with")
+            updates.pop("owner_id", None)
+        if "name" in updates and not (updates["name"] or "").strip():
+            raise HTTPException(status_code=400, detail="Name is required")
+        if not updates:
+            return {"status": "no_change"}
+        conn.execute(f"UPDATE companies SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?", list(updates.values()) + [company_id])
+        record_audit(conn, entity="company", entity_id=company_id, action="Organisation updated", diff=updates, user_id=actor["id"] if actor else None)
+        return {"id": company_id, "status": "updated"}
+
+
+@router.delete("/{company_id}")
+def delete_company(company_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
+    if not actor or actor["role"] != "Admin":
+        raise HTTPException(status_code=403, detail="Only admins can delete organisations")
+    with get_db() as conn:
+        n = conn.execute("SELECT COUNT(*) AS n FROM deals WHERE company_id = ?", (company_id,)).fetchone()["n"]
+        if n:
+            raise HTTPException(status_code=400, detail=f"This organisation has {n} partnership record(s). Delete those first.")
         conn.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+        record_audit(conn, entity="company", entity_id=company_id, action="Organisation deleted", diff={}, user_id=actor["id"])
         return {"id": company_id, "status": "deleted"}

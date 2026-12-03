@@ -7,8 +7,10 @@ __pycache__/
 backend/.env
 !backend/.env.example
 
-# Local SQLite databases
-backend/crm.db*
+# Local SQLite databases (never commit data)
+*.db
+*.db-wal
+*.db-shm
 
 # macOS metadata
 .DS_Store

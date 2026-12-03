@@ -11,11 +11,16 @@ const App = {
   tasks: [],
   products: [],
   currentModule: 'pipelines',
-  activePipelineId: 'corporate',
+  activePipelineId: null,
   viewMode: 'board',
   filterOwner: 'all',
   filterSourceOrigin: 'all',
   filterDonationType: 'all',
+  filterTemperature: 'all',
+  filterPriority: 'all',
+  filterLeadership: false,
+  meta: null,
+  homeOverview: null,
   sortDealsBy: 'date_asc',
   filterOverdue: false,
   trackerFeed: null,
@@ -28,20 +33,14 @@ const App = {
   pendingLostDealId: null,
 
   async init() {
-    // 1. Check local session storage for authenticated user
-    const stored = localStorage.getItem('sama_crm_session');
-    if (stored) {
-      try {
-        const session = JSON.parse(stored);
-        if (session && session.user && session.user.id) {
-          this.currentUser = session.user;
-          // Members default to 'my' deals, Admins default to 'all'
-          this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
-        }
-      } catch (e) {
-        localStorage.removeItem('sama_crm_session');
-        this.currentUser = null;
-      }
+    // 1. Restore a signed session (older sessions without a token must sign in again)
+    const session = API.getSession();
+    if (session && session.user && session.user.id && session.token) {
+      this.currentUser = session.user;
+      this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
+    } else {
+      localStorage.removeItem('sama_crm_session');
+      this.currentUser = null;
     }
 
     this.setupKeyboard();
@@ -49,21 +48,38 @@ const App = {
     // 2. Enforce Authentication Gate
     if (this.currentUser) {
       this.showApp();
-      await this.refreshData();
+      // Draw the last known data at once (kept on this device), then refresh it in the background
+      const cached = this.readCache();
+      if (cached) {
+        try { this.applyBootstrap(cached, { fromCache: true }); } catch (e) { console.warn('Cached data skipped:', e); }
+      }
+      this.navigate(this.savedModule());
+      await this.refreshData({ initial: true });
     } else {
       this.showLoginGate();
     }
   },
 
+  handleSessionExpired() {
+    if (!this.currentUser) return;
+    this.currentUser = null;
+    this.clearCache();
+    this.showLoginGate();
+    this.showLoginStatus('Your session has expired. Please sign in again.', 'info');
+  },
+
   showLoginGate() {
-    document.getElementById('auth-gate-screen')?.classList.remove('hidden');
+    document.documentElement.classList.remove('signed-in', 'data-loading', 'data-syncing');
+    document.getElementById('auth-gate-screen')?.classList.remove('hidden', 'signing-in');
     document.getElementById('app-container')?.classList.add('hidden');
     document.getElementById('mobile-bottom-nav')?.classList.add('hidden');
     this.initGoogleAuth();
   },
 
   showApp() {
+    document.documentElement.classList.add('signed-in');
     document.getElementById('auth-gate-screen')?.classList.add('hidden');
+    document.getElementById('auth-gate-screen')?.classList.remove('signing-in');
     document.getElementById('app-container')?.classList.remove('hidden');
     document.getElementById('mobile-bottom-nav')?.classList.remove('hidden');
     this.renderUser();
@@ -85,20 +101,10 @@ const App = {
     if (btn) btn.disabled = true;
     try {
       const res = await API.loginDirect(email);
-      if (res && res.user) {
-        this.currentUser = res.user;
-        localStorage.setItem('sama_crm_session', JSON.stringify({
-          user: res.user,
-          token: res.token
-        }));
-        this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
-        this.showApp();
-        await this.refreshData();
-        this.showToast(`Signed in as ${res.user.name}`);
-      }
+      if (res && res.user && res.token) await this.completeSignIn(res);
     } catch (e) {
       console.error('Direct login error:', e);
-      this.showToast(`User not found: Please enter an authorized work email or use Google Sign-In`, null, true);
+      this.showLoginStatus(e.message || 'Sign-in failed', 'error');
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -106,138 +112,311 @@ const App = {
 
   logout() {
     localStorage.removeItem('sama_crm_session');
+    this.clearCache();
     this.currentUser = null;
     this.activeScope = 'all';
     this.toggleUserMenu(false);
+    try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) {}
     this.showLoginGate();
     this.showToast('You have been logged out.');
   },
 
-  async refreshData() {
+  // One request (/api/bootstrap) brings everything the screens need; only the visible screen is drawn.
+  async refreshData(opts = {}) {
     if (!this.currentUser) return;
+    const root = document.documentElement;
+    root.classList.add(this._hasData ? 'data-syncing' : 'data-loading');
     try {
-      const [users, pipelinesData, deals, allDeals, contacts, companies, tasks, products, emails, emailAccount] = await Promise.all([
-        API.getUsers(),
-        API.getPipelines(),
-        API.getDeals(this.activePipelineId, this.filterOwner),
-        API.getDeals('master', 'all'),
-        API.getContacts(),
-        API.getCompanies(),
-        API.getTasks(),
-        API.getProducts().catch(() => []),
-        API.getEmails({ limit: 150 }).catch(() => []),
-        API.getEmailAccount().catch(() => ({ connected: false }))
-      ]);
-
-      this.users = users;
-      this.pipelines = pipelinesData.pipelines;
-      this.stages = pipelinesData.all_stages;
-      this.deals = deals;
-      this.allDeals = allDeals;
-      this.contacts = contacts;
-      this.companies = companies;
-      this.tasks = tasks;
-      this.products = products || [];
-      this.emails = emails || [];
-      this.emailAccount = emailAccount || { connected: false };
-
-      this.renderUser();
-      this.renderNotifications();
-      this.renderBoard();
-      this.renderHome();
-      this.renderContacts();
-      this.renderCompanies();
-      this.renderProducts();
-      this.renderActivities();
-      this.renderEmailsView();
-      this.renderReports();
+      const data = await API.getBootstrap(!this.meta);
+      if (!this.currentUser) return;
+      if (this.meta && !data.meta) data.meta = this.meta;
+      this.applyBootstrap(data);
+      this.writeCache(data);
     } catch (e) {
+      if (!this.currentUser) return; // session expired: the sign-in screen is already showing
       console.error('Failed to load CRM data from backend:', e);
-      this.showToast('Could not connect to backend server. Make sure run.py is active.', null, true);
+      this.showToast(e.message || 'Could not load CRM data.', null, true);
+    } finally {
+      root.classList.remove('data-loading', 'data-syncing');
     }
   },
 
-  async initGoogleAuth() {
-    const fallbackBtn = document.getElementById('google-fallback-btn');
-    const btnContainer = document.getElementById('google-btn-container');
+  applyBootstrap(data, opts = {}) {
+    const pipelinesData = data.pipelines || { pipelines: [], all_stages: [] };
+    this.users = data.users || [];
+    this.pipelines = pipelinesData.pipelines || [];
+    this.stages = pipelinesData.all_stages || [];
+    this.allDeals = data.deals || [];
+    this.contacts = data.contacts || [];
+    this.companies = data.companies || [];
+    this.tasks = data.tasks || [];
+    this.products = data.products || [];
+    this.emails = data.emails || [];
+    this.emailAccount = data.email_account || { connected: false };
+    this.meta = data.meta || this.meta || this.defaultMeta();
+    this.homeOverview = data.home || null;
+    this.ensureActivePipeline();
+    this.deals = this.dealsFor(this.activePipelineId, this.filterOwner);
+    this._hasData = true;
 
+    this.renderPipelinePills();
+    this.renderReportPipelineToggles();
+    this.populatePipelineSelects();
+    this.renderUser();
+    this.renderNotifications();
+    this.renderCurrentModule();
+  },
+
+  // Pipeline / owner filtering happens in the browser: every record the user may see is already loaded.
+  dealsFor(pipelineId, ownerId) {
+    const all = this.allDeals || [];
+    return all.filter(d => (!pipelineId || pipelineId === 'master' || d.pipeline_id === pipelineId)
+      && (!ownerId || ownerId === 'all' || d.owner_id === ownerId));
+  },
+
+  // Only the screen on display is drawn; the others are drawn when opened (see navigate).
+  renderCurrentModule() {
+    const m = this.currentModule;
+    if (m === 'home') this.renderHome();
+    else if (m === 'pipelines') this.renderBoard();
+    else if (m === 'contacts') this.renderContacts();
+    else if (m === 'companies') this.renderCompanies();
+    else if (m === 'products') this.renderProducts();
+    else if (m === 'activities') this.renderActivities();
+    else if (m === 'emails') this.renderEmailsView();
+    else if (m === 'reports') this.renderReports();
+    else if (m === 'settings') this.renderSettings();
+    if (m !== 'pipelines') { try { this.updatePipelineCounts(); } catch (e) {} }
+    this.updateSidebarBadges();
+  },
+
+  // Sidebar counts for screens that have not been opened yet (each screen refines its own count when drawn)
+  updateSidebarBadges() {
+    const me = this.currentUser && this.currentUser.id;
+    const mine = this.activeScope === 'my' || (this.currentUser && this.currentUser.role === 'Member');
+    const set = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = n; };
+    const deals = this.allDeals || [];
+    set('badge-deals', deals.length);
+    if (this.currentModule !== 'contacts') set('badge-contacts', mine ? this.contacts.filter(c => c.owner_id === me).length : this.contacts.length);
+    if (this.currentModule !== 'companies') {
+      const n = mine
+        ? this.companies.filter(co => co.owner_id === me || deals.some(d => d.company_id === co.id && d.owner_id === me)).length
+        : this.companies.length;
+      set('badge-companies', n);
+    }
+  },
+
+  savedModule() {
+    const allowed = ['home', 'pipelines', 'contacts', 'companies', 'products', 'activities', 'emails', 'reports', 'sheets'];
     try {
-      const cfg = await API.getAuthConfig();
-      if (cfg && cfg.client_id && window.google && window.google.accounts) {
-        google.accounts.id.initialize({
-          client_id: cfg.client_id,
-          callback: (res) => this.handleGoogleCredentialResponse(res)
-        });
-        if (btnContainer) {
-          btnContainer.innerHTML = '';
-          btnContainer.classList.remove('hidden');
-          btnContainer.classList.add('flex');
-          const cardWidth = btnContainer.parentElement?.clientWidth || 320;
-          google.accounts.id.renderButton(btnContainer, {
-            theme: 'outline',
-            size: 'large',
-            width: cardWidth,
-            text: 'continue_with',
-            shape: 'rectangular',
-            logo_alignment: 'left'
-          });
-          fallbackBtn?.classList.add('hidden');
-          return;
-        }
-      }
-    } catch (e) {
-      console.warn('Google Auth init check:', e);
-    }
+      const m = localStorage.getItem('sama_crm_module');
+      if (allowed.includes(m)) return m;
+    } catch (e) {}
+    return this.currentModule || 'pipelines';
+  },
 
-    // Fallback: Clean full-width centered button
-    if (btnContainer) {
-      btnContainer.classList.add('hidden');
-      btnContainer.classList.remove('flex');
+  // ---- Last-known data kept on this device (cleared on sign-out) ----------
+  _cacheKey: 'sama_crm_cache_v1',
+  readCache(any = false) {
+    try {
+      const raw = localStorage.getItem(this._cacheKey);
+      if (!raw) return null;
+      const c = JSON.parse(raw);
+      if (any) return c;
+      if (!this.currentUser || c.__uid !== this.currentUser.id) return null;
+      if (Date.now() - (c.__at || 0) > 7 * 24 * 3600 * 1000) return null;
+      return c;
+    } catch (e) { return null; }
+  },
+  writeCache(data) {
+    if (!this.currentUser) return;
+    const uid = this.currentUser.id;
+    const save = () => {
+      try {
+        localStorage.setItem(this._cacheKey, JSON.stringify({ ...data, __uid: uid, __at: Date.now() }));
+      } catch (e) {
+        try { localStorage.removeItem(this._cacheKey); } catch (_) {}
+      }
+    };
+    (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(save);
+  },
+  clearCache() {
+    try { localStorage.removeItem(this._cacheKey); } catch (e) {}
+    this._hasData = false;
+  },
+
+  defaultMeta() {
+    // Used only if the server cannot be reached; every real list comes from the database.
+    return { contribution_types: [], fund_types: [], units: {}, programmes: [], decline_reasons: [], park_reasons: [],
+             temperatures: [], priorities: [], org_categories: [], tracks: [], channels: [], master_groups: [],
+             colors: {}, short_labels: {}, settings: {} };
+  },
+
+  // ---- Sign-in -----------------------------------------------------------
+  // The Google button is drawn as soon as BOTH Google's script and our client id are ready.
+  // The client id is remembered on this device, so on repeat visits only Google's script is awaited.
+  async initGoogleAuth() {
+    this._gsiRendered = false;
+    this.setGoogleButtonState('loading');
+    let cfg = null;
+    try {
+      cfg = JSON.parse(localStorage.getItem('sama_crm_auth_cfg') || 'null');
+    } catch (e) { cfg = null; }
+    if (cfg) { this.authConfig = cfg; this.onGsiLoad(); }
+    try {
+      const fresh = await API.getAuthConfig();
+      this.authConfig = fresh;
+      try { localStorage.setItem('sama_crm_auth_cfg', JSON.stringify({ client_id: fresh.client_id, enabled: fresh.enabled, domains: fresh.allowed_domains })); } catch (e) {}
+    } catch (e) {
+      console.warn('Auth config unavailable:', e);
+      if (!this.authConfig) { this.setGoogleButtonState('error', 'Could not reach the CRM server. Check your connection and try again.'); return; }
     }
-    if (fallbackBtn) {
-      fallbackBtn.classList.remove('hidden');
+    const c = this.authConfig || {};
+    // Password-less email login only exists in local development (ALLOW_DEV_LOGIN=1)
+    document.getElementById('dev-login-section')?.classList.toggle('hidden', !c.dev_login);
+    c.domains = c.domains || c.allowed_domains;
+    if (c.domains && c.domains.length) {
+      const el = document.getElementById('login-domain');
+      if (el) el.textContent = c.domains.map(d => '@' + d).join(', ');
     }
+    if (!c.client_id) {
+      this.setGoogleButtonState(c.dev_login ? 'hidden' : 'error', 'Google sign-in is not configured on the server (GOOGLE_CLIENT_ID).');
+      return;
+    }
+    this.onGsiLoad();
+    // Google's script normally arrives in well under a second; after 8 s assume it was blocked.
+    clearTimeout(this._gsiTimer);
+    this._gsiTimer = setTimeout(() => {
+      if (!this._gsiRendered && !this.currentUser) this.onGsiError();
+    }, 8000);
+  },
+
+  // Called by the <script onload> of Google's SDK, and again once our config is known.
+  onGsiLoad() {
+    const c = this.authConfig;
+    if (this._gsiRendered || this.currentUser || !c || !c.client_id) return;
+    if (!(window.google && google.accounts && google.accounts.id)) return;
+    const box = document.getElementById('google-btn-container');
+    if (!box) return;
+    try {
+      google.accounts.id.initialize({
+        client_id: c.client_id,
+        callback: (res) => this.handleGoogleCredentialResponse(res),
+        hd: (c.domains && c.domains.length === 1) ? c.domains[0] : undefined,
+        auto_select: true,            // returning users who chose an account before go straight in
+        cancel_on_tap_outside: true,
+        itp_support: true,
+        use_fedcm_for_prompt: true,
+        context: 'signin'
+      });
+      box.innerHTML = '';
+      const width = Math.min(400, Math.max(200, box.parentElement?.clientWidth || 320));
+      google.accounts.id.renderButton(box, {
+        theme: 'outline', size: 'large', width, text: 'continue_with', shape: 'rectangular', logo_alignment: 'left'
+      });
+      this._gsiRendered = true;
+      clearTimeout(this._gsiTimer);
+      this.setGoogleButtonState('ready');
+      // One Tap: offers the signed-in Google account in the corner (no click needed for returning users)
+      google.accounts.id.prompt();
+    } catch (e) {
+      console.warn('Google sign-in setup failed:', e);
+      this.onGsiError();
+    }
+  },
+
+  onGsiError() {
+    if (this._gsiRendered || this.currentUser) return;
+    this.setGoogleButtonState('error', "Google sign-in didn't load. A browser extension or network filter may be blocking accounts.google.com.");
+  },
+
+  retryGoogleSignIn() {
+    this.setGoogleButtonState('loading');
+    if (window.google && google.accounts && google.accounts.id) { this.initGoogleAuth(); return; }
+    const old = document.querySelector('script[src^="https://accounts.google.com/gsi/client"]');
+    if (old) old.remove();
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client?r=' + Date.now();
+    s.async = true;
+    s.onload = () => { window.__gsiLoaded = true; this.onGsiLoad(); };
+    s.onerror = () => this.onGsiError();
+    document.head.appendChild(s);
+    this.initGoogleAuth();
+  },
+
+  setGoogleButtonState(state, message) {
+    const skel = document.getElementById('google-btn-skeleton');
+    const box = document.getElementById('google-btn-container');
+    const retry = document.getElementById('google-fallback-btn');
+    skel?.classList.toggle('hidden', state !== 'loading');
+    if (box) { box.classList.toggle('hidden', state !== 'ready'); box.classList.toggle('flex', state === 'ready'); }
+    retry?.classList.toggle('hidden', state !== 'error');
+    if (state === 'error') this.showLoginStatus(message, 'error');
+    else if (state === 'ready' || state === 'loading') this.showLoginStatus(null);
+  },
+
+  showLoginStatus(message, kind = 'info') {
+    const el = document.getElementById('login-status');
+    if (!el) return;
+    if (!message) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const styles = {
+      error: 'bg-rose-50 text-rose-800 border border-rose-200',
+      info: 'bg-slate-50 text-slate-700 border border-slate-200',
+      busy: 'bg-teal-50 text-teal-800 border border-teal-200'
+    };
+    el.className = `mt-3 text-[11px] rounded-xl px-3 py-2 text-left flex items-start space-x-2 ${styles[kind] || styles.info}`;
+    el.innerHTML = `${kind === 'busy' ? '<span class="login-spinner mt-0.5 shrink-0"></span>' : ''}<span></span>`;
+    el.lastElementChild.textContent = message;
+  },
+
+  async completeSignIn(res) {
+    this.currentUser = res.user;
+    localStorage.setItem('sama_crm_session', JSON.stringify({ user: res.user, token: res.token }));
+    // A different person signing in on this device must never see the previous person's cached data
+    const cached = this.readCache(true);
+    if (cached && cached.__uid !== res.user.id) this.clearCache();
+    this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
+    this.showLoginStatus(null);
+    this.showApp();
+    this.navigate(this.savedModule());
+    await this.refreshData({ initial: true });
+    this.showToast(`Signed in as ${res.user.name}`);
   },
 
   async handleGoogleCredentialResponse(response) {
     if (!response || !response.credential) return;
+    const gate = document.getElementById('auth-gate-screen');
+    gate?.classList.add('signing-in');
+    this.showLoginStatus('Signing you in…', 'busy');
     try {
       const res = await API.loginGoogle(response.credential);
-      if (res && res.user) {
-        this.currentUser = res.user;
-        localStorage.setItem('sama_crm_session', JSON.stringify({
-          user: res.user,
-          token: res.token
-        }));
-        this.activeScope = (this.currentUser.role === 'Member') ? 'my' : 'all';
-        this.showApp();
-        await this.refreshData();
-        this.showToast(`Logged in via Google as ${res.user.name} (${res.user.role})`);
-      }
+      if (res && res.user) await this.completeSignIn(res);
     } catch (e) {
       console.error('Google login error:', e);
-      this.showToast(`Google login failed: ${e.message}`, null, true);
+      this.showLoginStatus(e.message || 'Google sign-in failed. Please try again.', 'error');
+    } finally {
+      gate?.classList.remove('signing-in');
     }
   },
 
   triggerGoogleLogin() {
-    if (window.google && window.google.accounts) {
-      google.accounts.id.prompt();
-    } else {
-      this.showToast('Google Sign-In is initializing. Please try again in a moment.', null, true);
-    }
+    if (window.google && window.google.accounts) google.accounts.id.prompt();
+    else this.retryGoogleSignIn();
   },
 
   navigate(module) {
     this.currentModule = module;
+    try { localStorage.setItem('sama_crm_module', module); } catch (e) {}
     const breadcrumb = document.getElementById('module-breadcrumb');
     if (breadcrumb) {
       const labels = {
         home: 'Home Dashboard',
         pipelines: 'Pipelines',
         contacts: 'Contacts',
-        companies: 'Partner Organizations',
-        products: 'Programs & Offerings',
+        companies: 'Organisations',
+        products: 'Programmes',
+        sheets: 'Sheet view',
+        settings: 'Settings',
         activities: 'Activities',
         emails: 'Inbox & Emails',
         reports: 'Reports'
@@ -259,6 +438,8 @@ const App = {
 
     if (module === 'home') this.renderHome();
     if (module === 'pipelines') this.renderBoard();
+    if (module === 'sheets') this.loadSheetLayout();
+    if (module === 'settings') this.renderSettings();
     if (module === 'contacts') this.renderContacts();
     if (module === 'companies') this.renderCompanies();
     if (module === 'products') this.renderProducts();
@@ -367,6 +548,9 @@ const App = {
       }
     }
 
+    document.getElementById('user-menu-admin')?.classList.toggle('hidden', isMember);
+    document.getElementById('nav-settings')?.classList.toggle('hidden', isMember);
+
     // Owner filter dropdown in Pipeline header (updated dynamically with counts)
     this.updateDynamicFilterOptions();
   },
@@ -435,33 +619,40 @@ const App = {
       }
     }
 
-    // 2. Dynamic Contribution Types with live counts
+    // 2. Contribution type filter: answers "laptops, CSR funds, or both?" with live counts
     const dtSelect = document.getElementById('filter-donation-type');
     if (dtSelect) {
       const prev = this.filterDonationType || 'all';
-      const dtCounts = {};
-      scopePool.forEach(d => {
-        const dt = d.donation_type || 'CSR Funds';
-        dtCounts[dt] = (dtCounts[dt] || 0) + 1;
-      });
-      const canonical = [
-        { val: 'CSR Funds', label: 'CSR Funds' },
-        { val: 'Laptops & Hardware Devices', label: 'Laptops' },
-        { val: 'Both (CSR Funds + Laptops)', label: 'Funds + Tech' },
-        { val: 'Employee Volunteering / Mentorship', label: 'Volunteering' },
-        { val: 'Pro Bono / In-Kind Support', label: 'In-Kind' }
-      ];
-      dtSelect.innerHTML = `<option value="all">All Types (${scopePool.length})</option>` +
-        canonical.map(c => `<option value="${c.val}">${c.label} (${dtCounts[c.val] || 0})</option>`).join('');
-      if ([...dtSelect.options].some(o => o.value === prev)) {
-        dtSelect.value = prev;
-      }
+      const buckets = this.contributionFilterBuckets();
+      dtSelect.innerHTML = `<option value="all">All contribution types (${scopePool.length})</option>` +
+        buckets.map(b => `<option value="${b.val}">${b.label} (${scopePool.filter(d => this.matchesContributionFilter(d, b.val)).length})</option>`).join('');
+      if ([...dtSelect.options].some(o => o.value === prev)) dtSelect.value = prev;
+    }
+
+    // Priority filter (values from Settings → Lists)
+    const pSelect = document.getElementById('filter-priority');
+    if (pSelect) {
+      const prev = this.filterPriority || 'all';
+      pSelect.innerHTML = `<option value="all">Any priority</option>` +
+        ((this.meta && this.meta.priorities) || []).map(p => `<option value="${p}">${p} (${scopePool.filter(d => d.priority === p).length})</option>`).join('');
+      if ([...pSelect.options].some(o => o.value === prev)) pSelect.value = prev;
+    }
+
+    // 3. Temperature filter
+    const tSelect = document.getElementById('filter-temperature');
+    if (tSelect) {
+      const prev = this.filterTemperature || 'all';
+      const temps = (this.meta && this.meta.temperatures) || [];
+      tSelect.innerHTML = `<option value="all">Any temperature</option>` +
+        temps.map(t => `<option value="${t}">${t} (${scopePool.filter(d => d.temperature === t).length})</option>`).join('');
+      if ([...tSelect.options].some(o => o.value === prev)) tSelect.value = prev;
     }
 
     // 4. Reset button visibility
     const resetBtn = document.getElementById('btn-reset-filters');
     if (resetBtn) {
-      const hasActive = (this.filterOwner !== 'all') || (this.filterSourceOrigin !== 'all') || (this.filterDonationType !== 'all') || this.filterOverdue;
+      const hasActive = (this.filterOwner !== 'all') || (this.filterSourceOrigin !== 'all') || (this.filterDonationType !== 'all')
+        || (this.filterTemperature !== 'all') || (this.filterPriority !== 'all') || this.filterOverdue || this.filterLeadership;
       resetBtn.classList.toggle('hidden', !hasActive);
     }
   },
@@ -470,25 +661,30 @@ const App = {
     this.filterOwner = 'all';
     this.filterSourceOrigin = 'all';
     this.filterDonationType = 'all';
+    this.filterTemperature = 'all';
+    this.filterPriority = 'all';
     this.filterOverdue = false;
+    this.filterLeadership = false;
     this.sortDealsBy = 'date_asc';
-
-    const ownerSel = document.getElementById('filter-owner');
-    const orgSel = document.getElementById('filter-source-origin');
-    const dtSel = document.getElementById('filter-donation-type');
+    ['filter-owner', 'filter-source-origin', 'filter-donation-type', 'filter-temperature', 'filter-priority'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = 'all';
+    });
     const sortSel = document.getElementById('sort-deals');
-    if (ownerSel) ownerSel.value = 'all';
-    if (orgSel) orgSel.value = 'all';
-    if (dtSel) dtSel.value = 'all';
     if (sortSel) sortSel.value = 'date_asc';
-
-    const btn = document.getElementById('filter-overdue-btn');
-    const dot = document.getElementById('overdue-dot');
-    if (btn) btn.className = 'h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition';
-    if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-300';
-
-    this.deals = await API.getDeals(this.activePipelineId, 'all');
+    this.paintToggle('filter-overdue-btn', 'overdue-dot', false, 'red');
+    this.paintToggle('filter-leadership-btn', 'leadership-dot', false, 'amber');
+    this.deals = this.dealsFor(this.activePipelineId, 'all');
     this.renderBoard();
+  },
+
+  paintToggle(btnId, dotId, on, color) {
+    const btn = document.getElementById(btnId);
+    const dot = document.getElementById(dotId);
+    if (btn) btn.className = on
+      ? `h-8 px-2.5 rounded-lg text-xs font-semibold border border-${color}-300 bg-${color}-50 text-${color}-800 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition`
+      : 'h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition';
+    if (dot) dot.className = on ? `w-2 h-2 rounded-full bg-${color}-500` : 'w-2 h-2 rounded-full bg-slate-300';
   },
 
   toggleUserMenu(force) {
@@ -548,58 +744,54 @@ const App = {
   // Pipeline Board
   async setPipeline(pipelineId) {
     this.activePipelineId = pipelineId;
-    ['corporate', 'ngo', 'grants', 'master'].forEach(p => {
-      const el = document.getElementById(`pipe-pill-${p}`);
-      const countEl = document.getElementById(`pipe-count-${p}`);
-      if (!el) return;
-      if (p === pipelineId) {
-        let colorClass = 'text-blue-700 font-bold';
-        let badgeClass = 'bg-blue-100 text-blue-800';
-        if (p === 'ngo') {
-          colorClass = 'text-emerald-700 font-bold';
-          badgeClass = 'bg-emerald-100 text-emerald-800';
-        }
-        if (p === 'grants') {
-          colorClass = 'text-purple-700 font-bold';
-          badgeClass = 'bg-purple-100 text-purple-800';
-        }
-        if (p === 'master') {
-          colorClass = 'text-teal-800 font-bold';
-          badgeClass = 'bg-teal-100 text-teal-800';
-        }
-        el.className = `pipe-pill h-7 px-2.5 rounded-lg text-xs bg-white shadow-xs ${colorClass} transition flex items-center space-x-1.5 whitespace-nowrap`;
-        if (countEl) countEl.className = `ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${badgeClass}`;
-      } else {
-        el.className = 'pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap';
-        if (countEl) countEl.className = 'ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700';
-      }
-    });
-
-    this.deals = await API.getDeals(pipelineId, this.filterOwner);
+    this.renderPipelinePills();
+    this.deals = this.dealsFor(pipelineId, this.filterOwner);
     this.renderBoard();
+  },
+
+  pipelineName(id) {
+    return (this.pipelines.find(p => p.id === id) || {}).name || id || '';
+  },
+
+  pipelineColor(id) {
+    return (this.pipelines.find(p => p.id === id) || {}).color || '#0f766e';
+  },
+
+  // Make sure the active pipeline exists (pipelines are created/deleted in Settings)
+  ensureActivePipeline() {
+    const ids = this.pipelines.map(p => p.id);
+    const fallback = (this.meta && this.meta.settings && this.meta.settings.default_pipeline_id) || ids[0] || 'master';
+    if (!this.activePipelineId || (this.activePipelineId !== 'master' && !ids.includes(this.activePipelineId))) {
+      this.activePipelineId = ids.includes(fallback) ? fallback : (ids[0] || 'master');
+    }
+    if (!this.biginReportPipeline || !ids.includes(this.biginReportPipeline)) this.biginReportPipeline = ids[0] || null;
+  },
+
+  renderPipelinePills() {
+    const box = document.getElementById('pipeline-pills');
+    if (!box) return;
+    const items = [...this.pipelines.map(p => ({ id: p.id, name: p.name, color: p.color || '#0f766e' })), { id: 'master', name: 'All pipelines', color: '#64748b' }];
+    box.innerHTML = items.map(p => {
+      const on = p.id === this.activePipelineId;
+      return `<button type="button" onclick="App.setPipeline('${p.id}')" id="pipe-pill-${p.id}" class="pipe-pill h-7 px-2.5 rounded-lg text-xs transition flex items-center space-x-1.5 whitespace-nowrap ${on ? 'bg-white shadow-xs font-bold' : 'font-medium text-slate-600 hover:text-slate-900'}" ${on ? `style="color:${p.color}"` : ''}>
+        <span class="w-2 h-2 rounded-full shrink-0" style="background:${p.color}"></span>
+        <span>${this._escapeHtml(p.name)}</span>
+        <span id="pipe-count-${p.id}" class="ml-1 px-1.5 rounded-full text-[10px] font-bold ${on ? '' : 'bg-slate-200 text-slate-700'}" ${on ? `style="background:${p.color}22;color:${p.color}"` : ''}>0</span>
+      </button>`;
+    }).join('');
+    this.updatePipelineCounts();
   },
 
   updatePipelineCounts() {
     const isMember = this.currentUser && this.currentUser.role === 'Member';
     const pool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
-    const scoped = (this.activeScope === 'my' || isMember)
-      ? pool.filter(d => d.owner_id === this.currentUser.id)
-      : pool;
-
-    const cCorp = scoped.filter(d => d.pipeline_id === 'corporate').length;
-    const cNgo = scoped.filter(d => d.pipeline_id === 'ngo').length;
-    const cGrants = scoped.filter(d => d.pipeline_id === 'grants').length;
-    const cMaster = scoped.length;
-
-    const elCorp = document.getElementById('pipe-count-corporate');
-    const elNgo = document.getElementById('pipe-count-ngo');
-    const elGrants = document.getElementById('pipe-count-grants');
-    const elMaster = document.getElementById('pipe-count-master');
-
-    if (elCorp) elCorp.textContent = cCorp;
-    if (elNgo) elNgo.textContent = cNgo;
-    if (elGrants) elGrants.textContent = cGrants;
-    if (elMaster) elMaster.textContent = cMaster;
+    const scoped = (this.activeScope === 'my' || isMember) ? pool.filter(d => d.owner_id === this.currentUser.id) : pool;
+    this.pipelines.forEach(p => {
+      const el = document.getElementById(`pipe-count-${p.id}`);
+      if (el) el.textContent = scoped.filter(d => d.pipeline_id === p.id).length;
+    });
+    const m = document.getElementById('pipe-count-master');
+    if (m) m.textContent = scoped.length;
   },
 
   setViewMode(mode) {
@@ -625,8 +817,10 @@ const App = {
     this.filterOwner = document.getElementById('filter-owner')?.value || 'all';
     this.filterSourceOrigin = document.getElementById('filter-source-origin')?.value || 'all';
     this.filterDonationType = document.getElementById('filter-donation-type')?.value || 'all';
+    this.filterTemperature = document.getElementById('filter-temperature')?.value || 'all';
+    this.filterPriority = document.getElementById('filter-priority')?.value || 'all';
     this.sortDealsBy = document.getElementById('sort-deals')?.value || this.sortDealsBy || 'date_asc';
-    this.deals = await API.getDeals(this.activePipelineId, this.filterOwner);
+    this.deals = this.dealsFor(this.activePipelineId, this.filterOwner);
     this.renderBoard();
   },
 
@@ -651,19 +845,17 @@ const App = {
 
   toggleOverdueFilter() {
     this.filterOverdue = !this.filterOverdue;
-    const btn = document.getElementById('filter-overdue-btn');
-    const dot = document.getElementById('overdue-dot');
-    if (this.filterOverdue) {
-      btn.className = 'h-8 px-2.5 rounded-lg text-xs font-semibold border border-red-300 bg-red-50 text-red-700 flex items-center space-x-1.5 whitespace-nowrap transition';
-      dot.className = 'w-2 h-2 rounded-full bg-red-500';
-    } else {
-      btn.className = 'h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap transition';
-      dot.className = 'w-2 h-2 rounded-full bg-slate-300';
-    }
+    this.paintToggle('filter-overdue-btn', 'overdue-dot', this.filterOverdue, 'red');
     this.renderBoard();
   },
 
-  // Scoping: My Initiatives vs All Team (Role-Enforced)
+  toggleLeadershipFilter() {
+    this.filterLeadership = !this.filterLeadership;
+    this.paintToggle('filter-leadership-btn', 'leadership-dot', this.filterLeadership, 'amber');
+    this.renderBoard();
+  },
+
+  // Scoping: My Partnerships vs All Team (Role-Enforced)
   setScopeFilter(scope) {
     if (this.currentUser && this.currentUser.role === 'Member') {
       scope = 'my';
@@ -693,53 +885,163 @@ const App = {
     }
   },
 
-  getDonationBadgeHtml(donationType) {
-    const dt = donationType || 'CSR Funds';
-    if (dt.includes('Laptop') || dt.includes('Hardware')) {
-      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">Laptops</span>`;
-    } else if (dt.includes('Both')) {
-      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap">Funds + Tech</span>`;
-    } else if (dt.includes('Volunteering')) {
-      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">Volunteering</span>`;
-    } else if (dt.includes('In-Kind')) {
-      return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">In-Kind</span>`;
+  // ---- Contribution types (a record can have several: e.g. laptops + CSR funds) ----
+  dealTypes(deal) {
+    if (!deal) return [];
+    let t = deal.contribution_types;
+    if (typeof t === 'string') { try { t = JSON.parse(t); } catch (_) { t = []; } }
+    return Array.isArray(t) ? t : [];
+  },
+
+  isFundType(t) {
+    return ((this.meta && this.meta.fund_types) || []).includes(t);
+  },
+
+  contributionFilterBuckets() {
+    const types = (this.meta && this.meta.contribution_types) || [];
+    const deviceTypes = types.filter(t => ((this.meta && this.meta.units) || {})[t] === 'devices');
+    const combos = deviceTypes.length ? [
+      { val: 'laptops_only', label: `${deviceTypes[0]} only` },
+      { val: 'funds_only', label: 'Funds only' },
+      { val: 'laptops_funds', label: `${(this.meta.short_labels || {})[deviceTypes[0]] || deviceTypes[0]} + Funds` },
+    ] : [];
+    return [...combos, ...types.map(t => ({ val: t, label: `Any ${t}` })), { val: 'none', label: 'Not set' }];
+  },
+
+  matchesContributionFilter(deal, val) {
+    if (!val || val === 'all') return true;
+    const types = this.dealTypes(deal);
+    const units = (this.meta && this.meta.units) || {};
+    const devices = types.some(t => units[t] === 'devices');
+    const funds = types.some(t => this.isFundType(t));
+    switch (val) {
+      case 'laptops_only': return devices && !funds;
+      case 'funds_only': return funds && !devices;
+      case 'laptops_funds': return devices && funds;
+      case 'none': return types.length === 0;
+      default: return types.includes(val);
     }
-    return `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">CSR Funds</span>`;
+  },
+
+  lookupColor(kind, value, fallback = '#64748b') {
+    return ((this.meta && this.meta.colors) || {})[`${kind}:${value}`] || fallback;
+  },
+
+  colorChip(label, color, title = '', strong = false) {
+    const c = color || '#64748b';
+    const style = strong ? `background:${c};color:#fff;border-color:${c}` : `background:${c}14;color:${c};border-color:${c}55`;
+    return `<span title="${this._escapeHtml(title || label)}" class="text-[9px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap" style="${style}">${this._escapeHtml(label)}</span>`;
+  },
+
+  contributionChip(t) {
+    const short = ((this.meta && this.meta.short_labels) || {})[t] || t;
+    return this.colorChip(short, this.lookupColor('contribution_type', t), t);
+  },
+
+  getDonationBadgeHtml(dealOrLabel) {
+    const deal = (dealOrLabel && typeof dealOrLabel === 'object') ? dealOrLabel : { donation_type: dealOrLabel || '' };
+    const types = this.dealTypes(deal);
+    if (!types.length) return `<span class="text-[9px] font-medium px-1.5 py-0.5 rounded bg-slate-50 text-slate-400 border border-slate-200 whitespace-nowrap">Not specified yet</span>`;
+    return types.map(t => this.contributionChip(t)).join(' ');
+  },
+
+  temperatureChip(t) {
+    if (!t) return '';
+    return this.colorChip(t, this.lookupColor('temperature', t));
+  },
+
+  priorityChip(p) {
+    if (!p) return '';
+    return this.colorChip(p, this.lookupColor('priority', p, '#334155'), `Priority ${p}`, true);
+  },
+
+  daysSince(isoDate) {
+    if (!isoDate) return null;
+    const d = new Date(String(isoDate).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d)) return null;
+    return Math.floor((Date.now() - d.getTime()) / 86400000);
+  },
+
+  nextDue(d) {
+    // Closed / not-now / contributing records have no follow-up due date
+    if (this.dealStageType(d) !== 'open') return d.next_step_due || '';
+    return d.next_step_due || d.closing_date || '';
+  },
+
+  dealStageType(d) {
+    return d.stage_type || this.getStage(d.stage_id).stage_type || 'open';
   },
 
   getFilteredDeals() {
     const today = new Date().toISOString().slice(0, 10);
     const filtered = this.deals.filter(d => {
-      if (this.filterOverdue && d.closing_date >= today) return false;
+      if (this.filterOverdue && !(this.dealStageType(d) === 'open' && this.nextDue(d) && this.nextDue(d) < today)) return false;
+      if (this.filterLeadership && !d.needs_leadership) return false;
       if (this.activeScope === 'my' && this.currentUser && d.owner_id !== this.currentUser.id) return false;
       if (this.filterSourceOrigin === 'tracker' && !this.isFromTracker(d.source)) return false;
       if (this.filterSourceOrigin === 'manual' && this.isFromTracker(d.source)) return false;
-      if (this.filterDonationType && this.filterDonationType !== 'all') {
-        const dt = d.donation_type || 'CSR Funds';
-        if (dt !== this.filterDonationType) return false;
-      }
+      if (!this.matchesContributionFilter(d, this.filterDonationType)) return false;
+      if (this.filterTemperature !== 'all' && d.temperature !== this.filterTemperature) return false;
+      if (this.filterPriority !== 'all' && d.priority !== this.filterPriority) return false;
       return true;
     });
 
     const sortKey = this.sortDealsBy || 'date_asc';
+    const prioRank = p => ({ P0: 0, P1: 1, P2: 2 }[p] ?? 3);
+    const name = d => (this.getCompany(d.company_id).name || d.title || '').toLowerCase();
     return filtered.slice().sort((a, b) => {
-      if (sortKey === 'donation_type') {
-        const dtA = (a.donation_type || 'CSR Funds').toLowerCase();
-        const dtB = (b.donation_type || 'CSR Funds').toLowerCase();
-        return dtA.localeCompare(dtB) || (a.title || '').localeCompare(b.title || '');
-      }
-      if (sortKey === 'company_asc') {
-        const cA = (this.getCompany(a.company_id).name || '').toLowerCase();
-        const cB = (this.getCompany(b.company_id).name || '').toLowerCase();
-        return cA.localeCompare(cB);
-      }
-      if (sortKey === 'stage_order') {
-        const sA = this.getStage(a.stage_id).stage_order || 0;
-        const sB = this.getStage(b.stage_id).stage_order || 0;
-        return sA - sB;
-      }
-      return (a.closing_date || '').localeCompare(b.closing_date || '');
+      if (sortKey === 'priority') return prioRank(a.priority) - prioRank(b.priority) || name(a).localeCompare(name(b));
+      if (sortKey === 'last_activity') return String(a.last_activity_at || '0').localeCompare(String(b.last_activity_at || '0'));
+      if (sortKey === 'donation_type') return this.dealTypes(a).join().localeCompare(this.dealTypes(b).join()) || name(a).localeCompare(name(b));
+      if (sortKey === 'company_asc') return name(a).localeCompare(name(b));
+      if (sortKey === 'stage_order') return (this.getStage(a.stage_id).stage_order || 0) - (this.getStage(b.stage_id).stage_order || 0);
+      // default: next step due, undated last; P0 first on ties
+      return (this.nextDue(a) || '9999').localeCompare(this.nextDue(b) || '9999') || prioRank(a.priority) - prioRank(b.priority);
     });
+  },
+
+  renderDealCardHtml(d, stage, isMaster) {
+    const company = this.getCompany(d.company_id);
+    const contact = this.getContact(d.contact_id);
+    const owner = this.getUser(d.owner_id);
+    const today = new Date().toISOString().slice(0, 10);
+    const stype = this.dealStageType(d);
+    const due = this.nextDue(d);
+    const isOverdue = stype === 'open' && due && due < today;
+    const days = this.daysSince(d.last_activity_at);
+    const daysCls = (days === null || stype !== 'open') ? 'text-slate-400' : (days > 21 ? 'text-rose-600 font-bold' : (days > 10 ? 'text-amber-700 font-semibold' : 'text-slate-500'));
+    const pipeBadge = isMaster ? `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border" style="color:${this.pipelineColor(d.pipeline_id)};border-color:${this.pipelineColor(d.pipeline_id)}55;background:${this.pipelineColor(d.pipeline_id)}12">${this._escapeHtml(this.pipelineName(d.pipeline_id))}</span>` : '';
+    const orgName = d.company_name || (company.id ? company.name : '');
+    const showTitle = d.title && d.title !== orgName;
+    const received = [];
+    if (Number(d.devices_received) > 0) received.push(`${Number(d.devices_received).toLocaleString('en-IN')} devices`);
+    if (Number(d.amount_received) > 0) received.push(`₹${Number(d.amount_received).toLocaleString('en-IN')}`);
+    if (Number(d.volunteer_hours_received) > 0) received.push(`${Number(d.volunteer_hours_received)} vol. hrs`);
+    const contribLine = Number(d.contribution_count) > 0
+      ? `<div class="mt-1.5 text-[10px] font-semibold text-emerald-700">${d.contribution_count} contribution${d.contribution_count > 1 ? 's' : ''}${received.length ? ' · ' + received.join(' · ') : ''}</div>` : '';
+
+    return `
+      <div id="card-${d.id}" draggable="true" ondragstart="App.onDragStart('${d.id}')" onclick="App.openRecordDetail('${d.id}')"
+           class="deal-card bg-white p-3 rounded-xl border ${d.needs_leadership ? 'border-amber-300' : 'border-slate-200/90'} cursor-grab active:cursor-grabbing hover:border-teal-400 transition">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold text-[12.5px] text-slate-900 leading-snug truncate">${this._escapeHtml(orgName || d.title)}</div>
+            ${showTitle ? `<div class="text-[10.5px] text-slate-500 truncate">${this._escapeHtml(d.title)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">${this.priorityChip(d.priority)}${d.needs_leadership ? '<span title="Needs leadership input" class="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">Lead</span>' : ''}</div>
+        </div>
+        <div class="mt-1.5 flex flex-wrap items-center gap-1">${pipeBadge}${this.temperatureChip(stype === 'open' ? d.temperature : '')}${this.getDonationBadgeHtml(d)}</div>
+        ${d.next_step ? `<div class="mt-2 text-[11px] text-slate-700 leading-snug line-clamp-2"><span class="text-slate-400">Next:</span> ${this._escapeHtml(d.next_step)}</div>` : ''}
+        ${contribLine}
+        <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[10px]">
+          <span class="truncate text-slate-500" title="Main contact">${contact && contact.id ? this._escapeHtml(this.formatContactName(contact)) : '<span class="text-slate-300">No contact</span>'}</span>
+          <div class="flex items-center gap-2 shrink-0">
+            ${days !== null ? `<span class="${daysCls}" title="Days since last contact">${days}d</span>` : ''}
+            ${due && stype === 'open' ? `<span class="${isOverdue ? 'text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded font-bold' : 'text-slate-500'}" title="Next step due">${due.slice(5)}</span>` : ''}
+            ${this.getOwnerAvatarHtml(owner)}
+          </div>
+        </div>
+      </div>`;
   },
 
   renderBoard() {
@@ -747,177 +1049,92 @@ const App = {
     this.updateDynamicFilterOptions();
     const filtered = this.getFilteredDeals();
     const countEl = document.getElementById('pipeline-deals-count');
-    if (countEl) countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'Initiative' : 'Initiatives'}`;
-    
-    let pipelineName = 'Corporate Outreach';
-    if (this.activePipelineId === 'ngo') pipelineName = 'NGO Implementation Partners';
-    else if (this.activePipelineId === 'grants') pipelineName = 'Grants / Fellowship Tracker';
-    else if (this.activePipelineId === 'master') pipelineName = 'Master View (All Pipelines)';
+    if (countEl) countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'record' : 'records'}`;
+    const badge = document.getElementById('badge-deals');
+    if (badge) badge.textContent = (this.allDeals || this.deals).length;
 
-    const sumEl = document.getElementById('pipeline-deals-sum');
-    if (sumEl) sumEl.textContent = pipelineName;
-    document.getElementById('badge-deals').textContent = this.deals.length;
-
-    let stages = [];
     const isMaster = this.activePipelineId === 'master';
     const isMember = this.currentUser && this.currentUser.role === 'Member';
-
-    if (isMaster) {
-      stages = [
-        { id: 'master_1', name: '1. Identified / Prospect', color: '#64748b', stage_type: 'open', match_orders: [1] },
-        { id: 'master_2', name: '2. Initial Outreach / Pitch', color: '#0ea5e9', stage_type: 'open', match_orders: [2] },
-        { id: 'master_3', name: '3. Alignment & Synergy Calls', color: '#8b5cf6', stage_type: 'open', match_orders: [3] },
-        { id: 'master_4', name: '4. Proposal / MoU / Due Diligence', color: '#f59e0b', stage_type: 'open', match_orders: [4] },
-        { id: 'master_5', name: '5. First Donation / Onboarded', color: '#10b981', stage_type: 'won', match_orders: [5] },
-        { id: 'master_6', name: '6. Multiple / Recurring Contributions', color: '#059669', stage_type: 'won', match_orders: [6] },
-        { id: 'master_7', name: '7. Outreach Paused / Inactive', color: '#ef4444', stage_type: 'lost', match_orders: [7] },
-      ];
-    } else {
-      stages = this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a,b) => a.stage_order - b.stage_order);
-    }
+    const groups = (this.meta && this.meta.master_groups) || this.defaultMeta().master_groups;
+    const stages = isMaster
+      ? groups.map(g => ({ id: `master_${g.group}`, name: g.name, color: g.color, master_group: g.group, stage_type: g.group === 7 ? 'lost' : (g.group >= 5 ? 'won' : 'open') }))
+      : this.stages.filter(s => s.pipeline_id === this.activePipelineId).sort((a, b) => a.stage_order - b.stage_order);
 
     const container = document.getElementById('board-container');
     if (!container) return;
 
     const stagesHtml = stages.map(stage => {
       const colDeals = isMaster
-        ? filtered.filter(d => {
-            const st = this.getStage(d.stage_id);
-            return stage.match_orders.includes(st.stage_order);
-          })
+        ? filtered.filter(d => (d.master_group || this.getStage(d.stage_id).master_group) === stage.master_group)
         : filtered.filter(d => d.stage_id === stage.id);
-
+      const typeHint = { won: 'Partner / contribution', lost: 'Closed', parked: 'Not now' }[stage.stage_type] || '';
       return `
         <div class="kanban-col flex flex-col rounded-xl bg-slate-200/55 border border-slate-200/90" ondragover="App.onDragOver(event, '${stage.id}')" ondrop="App.onDrop(event, '${stage.id}')">
           <div class="px-3 py-2.5 bg-white rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2 sticky top-0 z-10 shadow-2xs">
             <div class="flex items-center space-x-2 min-w-0">
               <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${stage.color}"></span>
-              <span class="font-semibold text-xs text-slate-800 leading-tight line-clamp-2" title="${stage.name}">${stage.name}</span>
+              <div class="min-w-0">
+                <div class="font-semibold text-xs text-slate-800 leading-tight line-clamp-2" title="${this._escapeHtml(stage.name)}">${this._escapeHtml(stage.name)}</div>
+                ${typeHint ? `<div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold">${typeHint}</div>` : ''}
+              </div>
               <span class="text-[10px] bg-slate-100 text-slate-600 font-bold px-1.5 py-0.5 rounded-full shrink-0">${colDeals.length}</span>
             </div>
             <div class="flex items-center space-x-0.5 shrink-0">
-              <button onclick="App.openAddDealModal('${stage.id}')" title="Add initiative to ${stage.name}" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>
+              ${!isMaster ? `<button onclick="App.openAddDealModal('${stage.id}')" title="Add to ${this._escapeHtml(stage.name)}" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition font-bold text-sm">+</button>` : ''}
               ${(!isMaster && !isMember) ? `
                 <div class="relative inline-block text-left">
-                  <button type="button" onclick="App.toggleStageMenu(event, '${stage.id}')" title="Stage Settings" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition text-xs font-bold leading-none">⋮</button>
+                  <button type="button" onclick="App.toggleStageMenu(event, '${stage.id}')" title="Stage settings" class="w-6 h-6 flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-700 rounded transition text-xs font-bold leading-none">⋮</button>
                   <div id="stage-menu-${stage.id}" class="stage-menu-dropdown hidden absolute right-0 mt-1 w-36 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs">
-                    <button type="button" onclick="App.openEditStageModal('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-medium">Edit Stage</button>
-                    ${colDeals.length === 0 ? `
-                      <button type="button" onclick="App.deleteStage('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-red-50 text-red-600 font-medium">Delete Stage</button>
-                    ` : ''}
+                    <button type="button" onclick="App.openEditStageModal('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 font-medium">Edit stage</button>
+                    ${colDeals.length === 0 ? `<button type="button" onclick="App.deleteStage('${stage.id}')" class="w-full text-left px-3 py-1.5 hover:bg-red-50 text-red-600 font-medium">Delete stage</button>` : ''}
                   </div>
-                </div>
-              ` : ''}
+                </div>` : ''}
             </div>
           </div>
-
-          <div class="p-2.5 flex-1 overflow-y-auto space-y-2.5 min-h-[140px]">
-            ${colDeals.map(d => {
-              const company = this.getCompany(d.company_id);
-              const contact = this.getContact(d.contact_id);
-              const owner = this.getUser(d.owner_id);
-              const todayStr = new Date().toISOString().slice(0, 10);
-              const isOverdue = d.closing_date < todayStr && stage.stage_type === 'open';
-
-              let pipeBadge = '';
-              if (isMaster) {
-                if (d.pipeline_id === 'corporate') {
-                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Corporate</span>`;
-                } else if (d.pipeline_id === 'ngo') {
-                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">NGO</span>`;
-                } else if (d.pipeline_id === 'grants') {
-                  pipeBadge = `<span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Grants</span>`;
-                }
-              }
-
-              const donationBadge = this.getDonationBadgeHtml(d.donation_type);
-              const amountFormatted = (d.amount && d.amount > 0) ? `<span class="text-[10px] font-extrabold text-teal-800">₹${Number(d.amount).toLocaleString('en-IN')}</span>` : '';
-
-              return `
-                <div
-                  id="card-${d.id}"
-                  draggable="true"
-                  ondragstart="App.onDragStart('${d.id}')"
-                  onclick="App.openRecordDetail('${d.id}')"
-                  class="deal-card bg-white p-3.5 rounded-xl border border-slate-200/90 cursor-grab active:cursor-grabbing hover:border-teal-400 transition"
-                >
-                  <div class="mb-2 flex items-center justify-between gap-1.5">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      ${pipeBadge}
-                      ${donationBadge}
-                    </div>
-                  </div>
-                  <div class="font-semibold text-[12.5px] text-slate-900 leading-snug line-clamp-2">${d.title}</div>
-                  <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-1 truncate">
-                    <span class="font-medium text-slate-700">${company.name}</span>
-                    <span class="text-slate-300">•</span>
-                    <span class="truncate">${this.formatContactName(contact)}</span>
-                  </div>
-                  <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <div class="flex items-center space-x-1.5 truncate max-w-[165px]">
-                      <span class="text-[10px] font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md truncate">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach Focus'}</span>
-                      ${amountFormatted}
-                    </div>
-                    <div class="flex items-center space-x-2 shrink-0">
-                      <span class="text-[10px] font-medium ${isOverdue ? 'text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded font-bold' : 'text-slate-400'}">${d.closing_date ? d.closing_date.slice(5) : 'Ongoing'}</span>
-                      ${this.getOwnerAvatarHtml(owner)}
-                    </div>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-            ${colDeals.length === 0 ? `<div class="h-24 border-2 border-dashed border-slate-200 rounded-xl flex items-center justify-center text-[11px] text-slate-400">Empty stage</div>` : ''}
+          <div class="p-2 flex-1 overflow-y-auto space-y-2 min-h-[140px]">
+            ${colDeals.map(d => this.renderDealCardHtml(d, stage, isMaster)).join('')}
+            ${colDeals.length === 0 ? `<div class="h-20 border-2 border-dashed border-slate-200 rounded-xl flex items-center justify-center text-[11px] text-slate-400">Drop here</div>` : ''}
           </div>
-        </div>
-      `;
+        </div>`;
     });
 
     const addStageHtml = (!isMaster && !isMember) ? `
-      <div class="min-w-[220px] max-w-[240px] flex flex-col pt-1 shrink-0">
+      <div class="min-w-[200px] max-w-[220px] flex flex-col pt-1 shrink-0">
         <button type="button" onclick="App.openAddStageModal()" class="w-full h-11 border-2 border-dashed border-slate-300 hover:border-teal-500 rounded-xl flex items-center justify-center space-x-2 text-slate-500 hover:text-teal-700 hover:bg-teal-50/50 transition font-semibold text-xs shadow-2xs">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-          <span>Add Stage / Column</span>
+          <span>Add stage</span>
         </button>
-      </div>
-    ` : '';
-
+      </div>` : '';
     container.innerHTML = stagesHtml.join('') + addStageHtml;
 
-    // List Table
+    // List view
     const tbody = document.getElementById('list-deals-tbody');
     if (tbody) {
+      const today = new Date().toISOString().slice(0, 10);
       tbody.innerHTML = filtered.map(d => {
         const st = this.getStage(d.stage_id);
         const comp = this.getCompany(d.company_id);
         const ct = this.getContact(d.contact_id);
         const owner = this.getUser(d.owner_id);
-
-        let pipeLabel = d.pipeline_id === 'corporate' ? 'Corporate' : (d.pipeline_id === 'ngo' ? 'NGO Partner' : 'Grants');
-        const donationBadge = this.getDonationBadgeHtml(d.donation_type);
-
+        const days = this.daysSince(d.last_activity_at);
+        const due = this.nextDue(d);
+        const overdue = this.dealStageType(d) === 'open' && due && due < today;
+        const pipeLabel = this.pipelineName(d.pipeline_id);
         return `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-2.5 px-3 font-semibold text-slate-900 cursor-pointer hover:text-teal-600" onclick="App.openRecordDetail('${d.id}')">
-              <div>${d.title}</div>
-              <div class="text-[10px] text-slate-400 font-normal">${pipeLabel}</div>
+          <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="App.openRecordDetail('${d.id}')">
+            <td class="py-2 px-3">
+              <div class="font-semibold text-slate-900">${this._escapeHtml(d.company_name || d.title)}</div>
+              <div class="text-[10px] text-slate-400">${pipeLabel}${d.title && d.title !== d.company_name ? ' · ' + this._escapeHtml(d.title) : ''}</div>
             </td>
-            <td class="py-2.5 px-3 text-slate-600">${comp.name} • ${this.formatContactName(ct)}</td>
-            <td class="py-2.5 px-3">${donationBadge}</td>
-            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white" style="background-color: ${st.color}">${st.name}</span></td>
-            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">${(d.tags && d.tags[0]) ? d.tags[0] : 'Outreach'}</span></td>
-            <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
-            <td class="py-2.5 px-3 text-slate-700">
-              <div class="flex items-center space-x-1.5">
-                ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
-                <span>${owner.name}</span>
-              </div>
-            </td>
-            <td class="py-2.5 px-3 text-right">
-              <button onclick="App.openRecordDetail('${d.id}')" class="text-teal-600 hover:text-teal-800 font-semibold">Open</button>
-            </td>
-          </tr>
-        `;
-      }).join('');
+            <td class="py-2 px-3 text-slate-600">${ct && ct.id ? this._escapeHtml(this.formatContactName(ct)) : '—'}</td>
+            <td class="py-2 px-3"><div class="flex flex-wrap gap-1">${this.getDonationBadgeHtml(d)}</div></td>
+            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white whitespace-nowrap" style="background-color: ${st.color}">${this._escapeHtml(st.name)}</span> ${this.temperatureChip(this.dealStageType(d) === 'open' ? d.temperature : '')}</td>
+            <td class="py-2 px-3">${this.priorityChip(d.priority) || '—'}</td>
+            <td class="py-2 px-3 max-w-[260px]"><div class="truncate text-slate-700" title="${this._escapeHtml(d.next_step || '')}">${this._escapeHtml(d.next_step || '—')}</div><div class="text-[10px] ${overdue ? 'text-rose-600 font-bold' : 'text-slate-400'}">${due && this.dealStageType(d) === 'open' ? 'Due ' + due : ''}</div></td>
+            <td class="py-2 px-3 ${days !== null && days > 21 && this.dealStageType(d) === 'open' ? 'text-rose-600 font-semibold' : 'text-slate-500'}">${days !== null ? days + ' days ago' : '—'}</td>
+            <td class="py-2 px-3 text-slate-700"><div class="flex items-center space-x-1.5">${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}<span>${this._escapeHtml(owner.name)}</span></div></td>
+          </tr>`;
+      }).join('') || `<tr><td colspan="8" class="py-10 text-center text-slate-400">No records match these filters.</td></tr>`;
     }
   },
 
@@ -930,98 +1147,101 @@ const App = {
   async onDrop(e, targetStageId) {
     e.preventDefault();
     if (!this.draggedDealId) return;
-
-    const deal = this.deals.find(d => d.id === this.draggedDealId);
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = this.deals.find(d => d.id === this.draggedDealId) || pool.find(d => d.id === this.draggedDealId);
+    this.draggedDealId = null;
     if (!deal) return;
 
     let finalStageId = targetStageId;
     if (targetStageId.startsWith('master_')) {
-      const orderMap = {
-        'master_1': 1,
-        'master_2': 2,
-        'master_3': 3,
-        'master_4': 4,
-        'master_5': 5,
-        'master_6': 6,
-        'master_7': 7,
-      };
-      const desiredOrder = orderMap[targetStageId] || 1;
-      const matchedStage = this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_order === desiredOrder);
-      if (matchedStage) {
-        finalStageId = matchedStage.id;
+      // Master view: drop into the first stage of the record's own pipeline in that group
+      const group = parseInt(targetStageId.split('_')[1], 10);
+      const matched = this.stages.filter(s => s.pipeline_id === deal.pipeline_id && s.master_group === group)
+        .sort((a, b) => a.stage_order - b.stage_order)[0];
+      if (!matched) {
+        this.showToast('That column has no stage in this pipeline', null, true);
+        return;
       }
+      finalStageId = matched.id;
     }
+    if (deal.stage_id === finalStageId) return;
+    await this.moveDealToStage(deal, finalStageId);
+  },
 
-    if (deal.stage_id === finalStageId) {
-      this.draggedDealId = null;
+  // One place that decides what moving to a stage means
+  async moveDealToStage(deal, stageId) {
+    const st = this.stages.find(s => s.id === stageId);
+    if (!st) return;
+    if (st.milestone === 'first_contribution' || st.milestone === 'repeat_contribution') {
+      // Contribution stages are reached by recording what was received
+      this.openContributionModal(deal.id, st);
       return;
     }
-
-    const targetStage = this.stages.find(s => s.id === finalStageId);
-    if (!targetStage) return;
-
-    if (targetStage.stage_type === 'won') {
+    if (st.stage_type === 'won') {
       this.pendingWonDealId = deal.id;
-      this.openWonModal(deal, targetStage);
-      this.draggedDealId = null;
+      this.openWonModal(deal, st);
       return;
     }
-    if (targetStage.stage_type === 'lost') {
+    if (st.stage_type === 'lost' || st.stage_type === 'parked') {
       this.pendingLostDealId = deal.id;
-      this.openLostModal(deal);
-      this.draggedDealId = null;
+      this.openLostModal(deal, st);
       return;
     }
-
     try {
-      await API.updateDeal(deal.id, { stage_id: finalStageId, probability: targetStage.probability });
+      await API.updateDeal(deal.id, { stage_id: stageId });
       await this.refreshData();
-      this.showToast(`Moved "${deal.title}" to ${targetStage.name}`);
+      this.showToast(`Moved ${deal.company_name || deal.title} to ${st.name}`);
+      if (this.activeRecordId === deal.id) this.openRecordDetail(deal.id);
     } catch (err) {
-      this.showToast(`Failed to move: ${err.message}`, null, true);
+      this.showToast(`Could not move: ${err.message}`, null, true);
     }
-    this.draggedDealId = null;
   },
 
   openWonModal(deal, targetStage = null) {
+    this.pendingWonStageId = targetStage ? targetStage.id : null;
     const titleEl = document.getElementById('won-deal-title');
-    if (titleEl) titleEl.textContent = deal.title;
+    if (titleEl) titleEl.textContent = deal.company_name || deal.title;
+    const heading = document.getElementById('won-modal-heading');
+    if (heading) heading.textContent = targetStage ? targetStage.name : 'Partner onboarded';
+    const tgt = document.getElementById('won-target-stage');
+    if (tgt) tgt.textContent = targetStage ? targetStage.name : 'the onboarded stage';
     const dateInput = document.getElementById('won-date-input');
     if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
-    const milestoneSelect = document.getElementById('won-milestone-select');
-    if (milestoneSelect) {
-      milestoneSelect.value = (targetStage && targetStage.stage_order >= 6) ? 'recurring' : 'first';
-    }
     document.getElementById('modal-won')?.classList.remove('hidden');
   },
   closeWonModal() {
     document.getElementById('modal-won')?.classList.add('hidden');
   },
   async confirmWonDeal() {
-    const deal = this.deals.find(d => d.id === this.pendingWonDealId);
-    if (deal) {
-      const milestone = document.getElementById('won-milestone-select')?.value || 'first';
-      const closingDate = document.getElementById('won-date-input')?.value || new Date().toISOString().slice(0, 10);
-      
-      // Select appropriate won stage
-      const wonStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id && s.stage_type === 'won');
-      let targetStage = null;
-      if (milestone === 'recurring' && wonStages.length >= 2) {
-        targetStage = wonStages[1];
-      } else {
-        targetStage = wonStages[0] || { id: 'corp_s5', name: 'First Donation / Grant Received', probability: 100 };
-      }
-
-      await API.updateDeal(deal.id, { stage_id: targetStage.id, closing_date: closingDate, probability: 100 });
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = pool.find(d => d.id === this.pendingWonDealId);
+    const st = this.stages.find(s => s.id === this.pendingWonStageId);
+    if (!deal || !st) return this.closeWonModal();
+    const when = document.getElementById('won-date-input')?.value || new Date().toISOString().slice(0, 10);
+    try {
+      await API.updateDeal(deal.id, { stage_id: st.id, closing_date: when });
       this.closeWonModal();
       await this.refreshData();
-      this.showToast(`Partner onboarded: "${deal.title}" (${targetStage.name})`);
+      this.showToast(`${deal.company_name || deal.title}: ${st.name}`);
+      if (this.activeRecordId === deal.id) this.openRecordDetail(deal.id);
+    } catch (e) {
+      this.showToast(e.message, null, true);
     }
   },
 
-  openLostModal(deal) {
+  openLostModal(deal, targetStage = null) {
+    const st = targetStage || this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_type === 'lost');
+    this.pendingLostStageId = st ? st.id : null;
     const titleEl = document.getElementById('lost-deal-title');
-    if (titleEl) titleEl.textContent = deal.title;
+    if (titleEl) titleEl.textContent = deal.company_name || deal.title;
+    const heading = document.getElementById('lost-modal-heading');
+    if (heading) heading.textContent = st && st.stage_type === 'parked' ? `${st.name}` : `Close as: ${st ? st.name : 'Declined'}`;
+    const sel = document.getElementById('lost-reason-select');
+    if (sel) {
+      const reasons = (this.meta && this.meta.decline_reasons) || ['Other'];
+      const extra = st && st.stage_type === 'parked' ? ((this.meta && this.meta.park_reasons) || []) : [];
+      sel.innerHTML = [...extra, ...reasons].map(r => `<option>${this._escapeHtml(r)}</option>`).join('');
+    }
     const noteEl = document.getElementById('lost-note-input');
     if (noteEl) noteEl.value = '';
     document.getElementById('modal-lost')?.classList.remove('hidden');
@@ -1030,22 +1250,125 @@ const App = {
     document.getElementById('modal-lost')?.classList.add('hidden');
   },
   async confirmLostDeal() {
-    const deal = this.deals.find(d => d.id === this.pendingLostDealId);
-    if (deal) {
-      const reason = document.getElementById('lost-reason-select')?.value || 'CSR Grant / Budget Not Aligned';
-      const note = document.getElementById('lost-note-input')?.value || '';
-      
-      const lostStage = this.stages.find(s => s.pipeline_id === deal.pipeline_id && s.stage_type === 'lost') 
-        || { id: 'corp_s7', name: 'Outreach Paused / Not Aligned' };
-
-      await API.updateDeal(deal.id, { stage_id: lostStage.id, lost_reason: reason, lost_note: note, probability: 0 });
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = pool.find(d => d.id === this.pendingLostDealId);
+    const st = this.stages.find(s => s.id === this.pendingLostStageId);
+    if (!deal || !st) return this.closeLostModal();
+    const reason = document.getElementById('lost-reason-select')?.value || 'Other';
+    const note = document.getElementById('lost-note-input')?.value || '';
+    try {
+      await API.updateDeal(deal.id, { stage_id: st.id, lost_reason: reason, lost_note: note });
       this.closeLostModal();
       await this.refreshData();
-      this.showToast(`Outreach paused for "${deal.title}" (${reason})`);
+      this.showToast(`${deal.company_name || deal.title}: ${st.name} (${reason})`);
+      if (this.activeRecordId === deal.id) this.openRecordDetail(deal.id);
+    } catch (e) {
+      this.showToast(e.message, null, true);
     }
   },
 
-  // Record Detail Slide-Over (Unified for Initiative, Partner Org, Contact)
+  // ---------------- Contributions ----------------
+  openContributionModal(dealId, targetStage = null) {
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = pool.find(d => d.id === dealId);
+    if (!deal) return;
+    this.pendingContributionDealId = dealId;
+    const meta = this.meta || this.defaultMeta();
+    document.getElementById('contribution-deal-title').textContent = deal.company_name || deal.title;
+    const count = Number(deal.contribution_count || 0);
+    const hint = count === 0
+      ? 'This is their first contribution: the record moves to "First contribution received".'
+      : `They have ${count} contribution${count > 1 ? 's' : ''} recorded: saving this one marks them as a repeat partner.`;
+    document.getElementById('contribution-milestone-hint').textContent = hint;
+    const typeSel = document.getElementById('contribution-type');
+    const preferred = this.dealTypes(deal)[0] || (meta.contribution_types || [])[0];
+    typeSel.innerHTML = meta.contribution_types.map(t => `<option ${t === preferred ? 'selected' : ''}>${this._escapeHtml(t)}</option>`).join('');
+    const progSel = document.getElementById('contribution-programme');
+    progSel.innerHTML = '<option value="">—</option>' + (meta.programmes || []).map(p => `<option>${this._escapeHtml(p)}</option>`).join('');
+    ['contribution-quantity', 'contribution-amount', 'contribution-hours', 'contribution-location', 'contribution-description', 'contribution-receipt'].forEach(id => {
+      const el = document.getElementById(id); if (el) el.value = '';
+    });
+    document.getElementById('contribution-ack').checked = false;
+    document.getElementById('contribution-date').value = new Date().toISOString().slice(0, 10);
+    this.onContributionTypeChange();
+    document.getElementById('modal-contribution')?.classList.remove('hidden');
+  },
+
+  onContributionTypeChange() {
+    const t = document.getElementById('contribution-type')?.value || '';
+    const unit = ((this.meta || this.defaultMeta()).units || {})[t];
+    // INR -> amount; hours -> hours; any other unit (devices, items, kits...) -> a count; no unit -> count + amount
+    const qtyLabel = document.querySelector('#contribution-qty-wrap label');
+    if (qtyLabel) qtyLabel.textContent = unit && unit !== 'INR' && unit !== 'hours' ? `Number of ${unit}` : 'Quantity';
+    document.getElementById('contribution-qty-wrap')?.classList.toggle('hidden', unit === 'INR' || unit === 'hours');
+    document.getElementById('contribution-amount-wrap')?.classList.toggle('hidden', !!unit && unit !== 'INR');
+    document.getElementById('contribution-hours-wrap')?.classList.toggle('hidden', unit !== 'hours');
+  },
+
+  closeContributionModal() {
+    document.getElementById('modal-contribution')?.classList.add('hidden');
+  },
+
+  async submitContribution() {
+    const num = id => { const v = document.getElementById(id)?.value; return v === '' || v == null ? null : Number(v); };
+    const payload = {
+      deal_id: this.pendingContributionDealId,
+      contribution_type: document.getElementById('contribution-type').value,
+      received_on: document.getElementById('contribution-date').value,
+      quantity: num('contribution-quantity'),
+      amount: num('contribution-amount'),
+      volunteer_hours: num('contribution-hours'),
+      programme: document.getElementById('contribution-programme').value || null,
+      location: document.getElementById('contribution-location').value.trim() || null,
+      description: document.getElementById('contribution-description').value.trim() || null,
+      acknowledgement_sent: document.getElementById('contribution-ack').checked,
+      receipt_ref: document.getElementById('contribution-receipt').value.trim() || null,
+    };
+    if (!payload.received_on) return this.showToast('Please add the date it was received', null, true);
+    if (payload.quantity === null && payload.amount === null && payload.volunteer_hours === null && !payload.description) {
+      return this.showToast('Add a count, amount, hours or a short description', null, true);
+    }
+    const btn = document.getElementById('btn-submit-contribution');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await API.createContribution(payload);
+      this.closeContributionModal();
+      await this.refreshData();
+      const moved = res && res.stage_change ? ` Moved to "${res.stage_change.to}".` : '';
+      this.showToast(`Contribution recorded.${moved}`);
+      if (this.activeRecordId === payload.deal_id) {
+        this.openRecordDetail(payload.deal_id);
+        this.setRecordTab('contributions');
+      }
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async toggleContributionAck(id, value) {
+    try {
+      await API.updateContribution(id, { acknowledgement_sent: value });
+      this.setRecordTab('contributions');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  async deleteContribution(id) {
+    if (!confirm('Delete this contribution? The stage will not move back automatically.')) return;
+    try {
+      await API.deleteContribution(id);
+      await this.refreshData();
+      this.setRecordTab('contributions');
+      this.showToast('Contribution deleted');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  // Record Detail Slide-Over (Unified for Partnership, Partner Org, Contact)
   async openRecordDetail(dealId) {
     const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
     const deal = dealsPool.find(d => d.id === dealId);
@@ -1053,47 +1376,292 @@ const App = {
 
     this.activeRecordType = 'deal';
     this.activeRecordId = dealId;
+    document.getElementById('btn-tab-contributions')?.classList.remove('hidden');
 
     const comp = this.getCompany(deal.company_id);
     const ct = this.getContact(deal.contact_id);
+    const st = this.getStage(deal.stage_id);
+    const pipeName = (this.pipelines.find(p => p.id === deal.pipeline_id) || {}).name || '';
 
-    document.getElementById('slideover-title').textContent = deal.title;
-    document.getElementById('slideover-title-sub').textContent = `Initiative • ${comp.name}`;
-    const dtLabel = deal.donation_type ? ` • ${deal.donation_type}` : '';
-    const amtLabel = (deal.amount && deal.amount > 0) ? ` • ₹${Number(deal.amount).toLocaleString('en-IN')}` : '';
-    document.getElementById('slideover-meta').textContent = `${comp.name} • ${this.formatContactName(ct)} (${ct.title || 'Lead'})${dtLabel}${amtLabel}`;
-    document.getElementById('slideover-amount').textContent = deal.donation_type || (deal.tags && deal.tags[0]) || 'Outreach Lead';
-    document.getElementById('slideover-closing').textContent = `Target: ${deal.closing_date || 'Ongoing'}`;
+    document.getElementById('slideover-title').textContent = deal.company_name || deal.title;
+    document.getElementById('slideover-title-sub').textContent = pipeName;
+    const metaBits = [];
+    if (deal.title && deal.title !== deal.company_name) metaBits.push(deal.title);
+    if (ct && ct.id) metaBits.push(`${this.formatContactName(ct)}${ct.title ? ' (' + ct.title + ')' : ''}`);
+    if (deal.location) metaBits.push(deal.location);
+    document.getElementById('slideover-meta').textContent = metaBits.join(' • ') || '—';
+    document.getElementById('slideover-amount').textContent = st.name;
+    const days = this.daysSince(deal.last_activity_at);
+    document.getElementById('slideover-closing').textContent = days !== null ? `Last contact ${days} day${days === 1 ? '' : 's'} ago` : 'No contact logged yet';
 
     const actionsEl = document.getElementById('slideover-actions');
     if (actionsEl) {
       actionsEl.innerHTML = `
-        <button onclick="App.openComposeEmailModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}', toEmail: '${ct.email || ''}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
-        <button onclick="App.openAddDocumentModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
-        ${comp.id ? `<button onclick="App.openCompanyDetail('${comp.id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">View Org: ${comp.name}</button>` : ''}
-        ${ct.id ? `<button onclick="App.openContactDetail('${ct.id}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-[11px] transition">View Contact</button>` : ''}
+        <button onclick="App.openContributionModal('${deal.id}')" class="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-[11px] transition">+ Record contribution</button>
+        <button onclick="App.openComposeEmailModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}', toEmail: '${this._escapeHtml(ct.email || '')}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send email</button>
+        <button onclick="App.openOutreachModal('${deal.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-[11px] transition">+ Log call / meeting</button>
+        <button onclick="App.openAddDocumentModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Document</button>
+        ${comp.id ? `<button onclick="App.openCompanyDetail('${comp.id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">Organisation</button>` : ''}
       `;
     }
 
-    // Chevrons
-    const pStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id).sort((a,b) => a.stage_order - b.stage_order);
+    // Stage chevrons (contribution stages open the contribution form)
+    const pStages = this.stages.filter(s => s.pipeline_id === deal.pipeline_id).sort((a, b) => a.stage_order - b.stage_order);
     const chevronsBar = document.getElementById('slideover-chevrons');
     chevronsBar.classList.remove('hidden');
     const currIdx = pStages.findIndex(s => s.id === deal.stage_id);
-
-    chevronsBar.innerHTML = pStages.map((st, idx) => {
-      const isCurr = st.id === deal.stage_id;
-      const isPast = idx < currIdx;
-      const bg = isCurr ? 'bg-teal-600 text-white font-bold' : isPast ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-500 hover:bg-slate-200';
-      return `
-        <button onclick="App.setDealStageFromChevron('${deal.id}', '${st.id}')" class="chevron-step py-1 text-[10px] font-semibold transition shrink-0 ${bg}">
-          <span>${st.name}</span>
-        </button>
-      `;
+    chevronsBar.innerHTML = pStages.map((s, idx) => {
+      const isCurr = s.id === deal.stage_id;
+      const isPast = idx < currIdx && s.stage_type === 'open';
+      const closed = s.stage_type === 'lost' || s.stage_type === 'parked';
+      const bg = isCurr ? (closed ? 'bg-slate-600 text-white font-bold' : 'bg-teal-600 text-white font-bold')
+        : isPast ? 'bg-teal-100 text-teal-800' : (closed ? 'bg-slate-50 text-slate-400 hover:bg-slate-200' : 'bg-slate-100 text-slate-500 hover:bg-slate-200');
+      return `<button onclick="App.setDealStageFromChevron('${deal.id}', '${s.id}')" class="chevron-step py-1 text-[10px] font-semibold transition shrink-0 ${bg}"><span>${this._escapeHtml(s.name)}</span></button>`;
     }).join('');
 
-    this.setRecordTab('timeline');
+    this.setRecordTab(this.activeRecordTab === 'contributions' ? 'contributions' : 'timeline');
     document.getElementById('slideover-backdrop').classList.remove('hidden');
+  },
+
+  async updateDealField(dealId, field, value) {
+    try {
+      const payload = {};
+      payload[field] = value;
+      await API.updateDeal(dealId, payload);
+      await this.refreshData();
+      if (this.activeRecordId === dealId) this.openRecordDetail(dealId);
+      this.showToast('Saved');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  async toggleDealContributionType(dealId, type) {
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = pool.find(d => d.id === dealId);
+    if (!deal) return;
+    const types = this.dealTypes(deal).slice();
+    const i = types.indexOf(type);
+    if (i >= 0) types.splice(i, 1); else types.push(type);
+    await this.updateDealField(dealId, 'contribution_types', types);
+  },
+
+  async saveDealNextStep(dealId) {
+    const step = document.getElementById('rec-next-step')?.value.trim() || null;
+    const due = document.getElementById('rec-next-due')?.value || null;
+    const status = document.getElementById('rec-current-status')?.value.trim() || null;
+    try {
+      await API.updateDeal(dealId, { next_step: step, next_step_due: due, current_status: status });
+      const prevDeal = ((this.allDeals && this.allDeals.length) ? this.allDeals : this.deals).find(d => d.id === dealId);
+      if (step && due && (!prevDeal || prevDeal.next_step !== step || prevDeal.next_step_due !== due)) {
+        const deal = prevDeal;
+        await API.createTask({ subject: `${deal ? (deal.company_name || deal.title) + ': ' : ''}${step}`.slice(0, 220), due_at: due, priority: 'Medium', related_type: 'deal', related_id: dealId, owner_id: deal ? deal.owner_id : null }).catch(() => null);
+      }
+      await this.refreshData();
+      this.openRecordDetail(dealId);
+      this.showToast('Next step saved');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  async saveLeadershipAsk(dealId, on) {
+    const ask = document.getElementById('rec-leadership-ask')?.value.trim() || null;
+    try {
+      await API.updateDeal(dealId, { needs_leadership: on, leadership_ask: on ? ask : null });
+      await this.refreshData();
+      this.openRecordDetail(dealId);
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  renderDealOverviewHtml(deal) {
+    const meta = this.meta || this.defaultMeta();
+    const st = this.getStage(deal.stage_id);
+    const owner = this.getUser(deal.owner_id);
+    const comp = this.getCompany(deal.company_id);
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const types = this.dealTypes(deal);
+    const esc = v => this._escapeHtml(v || '');
+    const label = t => `<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${t}</div>`;
+    let programmes = deal.programmes;
+    if (typeof programmes === 'string') { try { programmes = JSON.parse(programmes); } catch (_) { programmes = []; } }
+    const received = [];
+    if (Number(deal.devices_received) > 0) received.push(`${Number(deal.devices_received).toLocaleString('en-IN')} devices`);
+    if (Number(deal.amount_received) > 0) received.push(`₹${Number(deal.amount_received).toLocaleString('en-IN')}`);
+    if (Number(deal.volunteer_hours_received) > 0) received.push(`${Number(deal.volunteer_hours_received)} volunteer hours`);
+
+    return `
+      <div class="p-4 bg-slate-50/90 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
+        <div>${label('Stage')}<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold" style="background-color:${st.color}20;color:${st.color}">${esc(st.name)}</span></div></div>
+        <div>${label('Temperature')}
+          <select class="mt-1 crm-select w-full" ${st.stage_type !== 'open' ? 'disabled' : ''} onchange="App.updateDealField('${deal.id}', 'temperature', this.value || null)">
+            <option value="">—</option>${(meta.temperatures || []).map(t => `<option ${deal.temperature === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select></div>
+        <div>${label('Priority')}
+          <select class="mt-1 crm-select w-full" onchange="App.updateDealField('${deal.id}', 'priority', this.value || null)">
+            <option value="">—</option>${(meta.priorities || []).map(p => `<option ${deal.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+          </select></div>
+        <div>${label('Owner')}
+          ${isMember ? `<div class="mt-1 flex items-center gap-1.5 font-semibold text-slate-800">${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}<span>${esc(owner.name)}</span></div>` :
+            `<select class="mt-1 crm-select w-full" onchange="App.updateDealField('${deal.id}', 'owner_id', this.value || null)">
+              <option value="">To confirm</option>${this.users.map(u => `<option value="${u.id}" ${deal.owner_id === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+            </select>`}</div>
+        <div>${label('First contact')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.first_contact_at || '—')}</div></div>
+        <div>${label('Last contact')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.last_activity_at || '—')}</div></div>
+        <div>${label('Organisation')}<div class="mt-1 font-semibold text-teal-700 truncate ${comp.id ? 'cursor-pointer hover:underline' : ''}" onclick="${comp.id ? `App.openCompanyDetail('${comp.id}')` : ''}">${esc(deal.company_name || '—')}</div></div>
+        <div>${label('Category')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.category || deal.company_category || '—')}</div></div>
+      </div>
+
+      <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold text-slate-800">What they contribute</div>
+          <div class="text-[11px] font-semibold ${Number(deal.contribution_count) > 0 ? 'text-emerald-700' : 'text-slate-400'}">${Number(deal.contribution_count) > 0 ? `${deal.contribution_count} received${received.length ? ': ' + received.join(' · ') : ''}` : 'Nothing received yet'}</div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${meta.contribution_types.map(t => {
+            const on = types.includes(t);
+            return `<button type="button" onclick="App.toggleDealContributionType('${deal.id}', '${t.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${on ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-500 border-slate-200 hover:border-teal-400'}">${esc(t)}</button>`;
+          }).join('')}
+        </div>
+        ${deal.discussing ? `<div class="text-[11px] text-slate-500"><span class="font-semibold text-slate-600">Discussing:</span> ${esc(deal.discussing)}</div>` : ''}
+        ${programmes && programmes.length ? `<div class="text-[11px] text-slate-500"><span class="font-semibold text-slate-600">Programmes:</span> ${programmes.map(esc).join(', ')}</div>` : ''}
+      </div>
+
+      <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-2.5">
+        <div class="text-xs font-bold text-slate-800">Current status &amp; next step</div>
+        <textarea id="rec-current-status" rows="2" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-slate-50" placeholder="Where things stand">${esc(deal.current_status)}</textarea>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <input id="rec-next-step" class="sm:col-span-3 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-slate-50" placeholder="Next step (owner: action)" value="${esc(deal.next_step)}" />
+          <input id="rec-next-due" type="date" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-slate-50" value="${esc(deal.next_step_due || '')}" />
+        </div>
+        ${deal.upcoming_meeting ? `<div class="text-[11px] text-indigo-700 font-semibold">Upcoming: ${esc(deal.upcoming_meeting)}</div>` : ''}
+        ${deal.lost_reason && st.stage_type !== 'open' ? `<div class="text-[11px] text-rose-700"><span class="font-semibold">Reason:</span> ${esc(deal.lost_reason)}</div>` : ''}
+        <div class="flex justify-end"><button onclick="App.saveDealNextStep('${deal.id}')" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11px] font-semibold">Save</button></div>
+      </div>
+
+      <div class="p-4 rounded-xl border ${deal.needs_leadership ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'} space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold ${deal.needs_leadership ? 'text-amber-900' : 'text-slate-800'}">Needs leadership input</div>
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"><input type="checkbox" ${deal.needs_leadership ? 'checked' : ''} onchange="App.saveLeadershipAsk('${deal.id}', this.checked)" class="rounded border-slate-300 text-amber-600" /> Flag</label>
+        </div>
+        <textarea id="rec-leadership-ask" rows="${deal.needs_leadership ? 3 : 1}" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-white" placeholder="What decision or input is needed, and why?">${esc(deal.leadership_ask)}</textarea>
+        ${deal.needs_leadership ? `<div class="flex justify-end"><button onclick="App.saveLeadershipAsk('${deal.id}', true)" class="px-3 py-1 border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold hover:bg-amber-100">Update ask</button></div>` : ''}
+      </div>
+
+      ${this.renderDealSheetFieldsHtml(deal)}`;
+  },
+
+  renderDealSheetFieldsHtml(deal) {
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    let collab = deal.collaborators;
+    if (typeof collab === 'string') { try { collab = JSON.parse(collab); } catch (_) { collab = []; } }
+    const meta = this.meta || this.defaultMeta();
+    const row = (label, html) => html ? `<div class="grid grid-cols-[130px_1fr] gap-2 py-1"><div class="text-slate-400">${label}</div><div class="text-slate-800 whitespace-pre-line">${html}</div></div>` : '';
+    const sel = (field, list, val) => `<select onchange="App.updateDealFieldRaw('${deal.id}', '${field}', this.value || null)" class="border border-slate-200 rounded px-1.5 py-0.5 bg-white"><option value="">—</option>${list.map(x => `<option ${val === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}${val && !list.includes(val) ? `<option selected>${esc(val)}</option>` : ''}</select>`;
+    return `
+      <div class="p-4 bg-white border border-slate-200 rounded-xl text-[11px]">
+        <div class="text-xs font-bold text-slate-800 mb-1">Outreach details</div>
+        ${row('Track', sel('track', meta.tracks || [], deal.track))}
+        ${row('Channel', sel('outreach_channel', meta.channels || [], deal.outreach_channel))}
+        ${row('Source', esc(deal.lead_source))}
+        ${row('Stage in sheet', esc(deal.sheet_stage))}
+        ${row('Meetings & calls held', esc(deal.meetings_summary))}
+        ${row('Also working on it', (collab || []).map(id => esc(this.getUser(id).name)).join(', '))}
+        ${row('Owner in sheet', deal.owner_id ? '' : esc(deal.owner_label))}
+        ${row('Contacts as written', esc(deal.contacts_raw))}
+        ${deal.external_ref ? `<div class="mt-2"><button onclick="App.loadDealSheetRows('${deal.id}')" class="text-teal-700 font-semibold hover:underline">Show the original sheet rows</button><div id="sheet-rows-${deal.id}" class="mt-2 space-y-2"></div></div>` : ''}
+      </div>`;
+  },
+
+  async updateDealFieldRaw(dealId, field, value) {
+    try {
+      await API.updateDeal(dealId, { [field]: value });
+      await this.refreshData();
+      this.showToast('Saved');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  // ---- editable organisation / contact cards ----
+  renderCompanyEditHtml(comp) {
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const cats = (this.meta && this.meta.org_categories) || [];
+    const isMember = this.currentUser.role === 'Member';
+    const f = (label, key, val, type = 'text') => `<label class="flex flex-col gap-1"><span class="text-[10px] text-slate-400 uppercase font-bold">${label}</span>
+      <input type="${type}" value="${esc(val)}" onchange="App.updateCompanyField('${comp.id}', '${key}', this.value)" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white" /></label>`;
+    return `
+      <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+        ${f('Name', 'name', comp.name)}
+        <label class="flex flex-col gap-1"><span class="text-[10px] text-slate-400 uppercase font-bold">Type</span>
+          <select onchange="App.updateCompanyField('${comp.id}', 'category', this.value)" class="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"><option value="">—</option>${cats.map(c => `<option ${comp.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        ${f('Website', 'website', comp.website, 'url')}
+        ${f('Location', 'location', comp.location)}
+        ${f('Industry', 'industry', comp.industry)}
+        ${f('Also known as (; separated)', 'also_known_as', comp.also_known_as)}
+        ${isMember ? '' : `<label class="flex flex-col gap-1"><span class="text-[10px] text-slate-400 uppercase font-bold">Owner</span>
+          <select onchange="App.updateCompanyField('${comp.id}', 'owner_id', this.value || null)" class="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"><option value="">—</option>${this.users.map(u => `<option value="${u.id}" ${comp.owner_id === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>`}
+      </div>`;
+  },
+
+  async updateCompanyField(id, field, value) {
+    try {
+      await API.updateCompany(id, { [field]: value });
+      this.companies = await API.getCompanies();
+      if (field === 'name') {
+        document.getElementById('slideover-title').textContent = value;
+        await this.refreshData();
+      }
+      this.showToast('Saved');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  renderContactEditHtml(ct, comp) {
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const f = (label, key, type = 'text', span = '') => `<label class="flex flex-col gap-1 ${span}"><span class="text-[10px] text-slate-400 uppercase font-bold">${label}</span>
+      <input type="${type}" value="${esc(ct[key])}" onchange="App.updateContactField('${ct.id}', '${key}', this.value)" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white" /></label>`;
+    return `
+      <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 gap-3 text-xs">
+        ${f('First name', 'first_name')}${f('Last name', 'last_name')}
+        ${f('Designation', 'title')}
+        <label class="flex flex-col gap-1"><span class="text-[10px] text-slate-400 uppercase font-bold">Organisation</span>
+          <select onchange="App.updateContactField('${ct.id}', 'company_id', this.value || null)" class="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"><option value="">—</option>${this.companies.map(c => `<option value="${c.id}" ${ct.company_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        ${f('Email', 'email', 'email')}${f('Phone', 'phone', 'tel')}
+        ${f('LinkedIn', 'linkedin', 'url')}${f('Location', 'location')}
+        ${f('Notes', 'notes', 'text', 'col-span-2')}
+      </div>`;
+  },
+
+  async updateContactField(id, field, value) {
+    try {
+      await API.updateContact(id, { [field]: value });
+      this.contacts = await API.getContacts();
+      this.showToast('Saved');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  async loadDealSheetRows(dealId) {
+    const box = document.getElementById(`sheet-rows-${dealId}`);
+    if (!box) return;
+    box.innerHTML = '<div class="text-[11px] text-slate-400">Loading…</div>';
+    try {
+      const rows = await API.getDealSheetRows(dealId);
+      box.innerHTML = rows.map(r => `
+        <div class="border border-slate-200 rounded-lg overflow-hidden">
+          <div class="px-2.5 py-1.5 bg-slate-100 text-[10px] font-bold text-slate-600">${r.workbook === 'tracker' ? 'Outreach tracker' : 'Consolidated view'} › ${this._escapeHtml(r.tab)}${r.row_number ? ` › row ${r.row_number}` : ''}</div>
+          <table class="w-full text-[11px]"><tbody class="divide-y divide-slate-100">
+            ${Object.entries(r.data || {}).map(([k, v]) => `<tr><td class="px-2.5 py-1 text-slate-500 align-top w-40">${this._escapeHtml(k)}</td><td class="px-2.5 py-1 text-slate-800 whitespace-pre-line">${this._escapeHtml(String(v))}</td></tr>`).join('')}
+          </tbody></table>
+        </div>`).join('') || '<div class="text-[11px] text-slate-400">This record was created in the CRM, not imported.</div>';
+    } catch (e) {
+      box.innerHTML = `<div class="text-[11px] text-rose-600">${this._escapeHtml(e.message)}</div>`;
+    }
   },
 
   async openCompanyDetail(companyId) {
@@ -1102,6 +1670,8 @@ const App = {
 
     this.activeRecordType = 'company';
     this.activeRecordId = companyId;
+    this.activeRecordTab = 'timeline';
+    document.getElementById('btn-tab-contributions')?.classList.remove('hidden');
 
     const owner = this.getUser(comp.owner_id);
     const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
@@ -1109,8 +1679,8 @@ const App = {
     const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
 
     document.getElementById('slideover-title').textContent = comp.name;
-    document.getElementById('slideover-title-sub').textContent = 'Partner Organization Profile';
-    document.getElementById('slideover-meta').textContent = `${comp.industry || 'Partner'} • ${comp.location || 'Location not set'} • ${lContacts.length} Contacts • ${lDeals.length} Initiatives`;
+    document.getElementById('slideover-title-sub').textContent = 'Organisation Profile';
+    document.getElementById('slideover-meta').textContent = `${comp.industry || 'Partner'} • ${comp.location || 'Location not set'} • ${lContacts.length} Contacts • ${lDeals.length} Partnerships`;
     document.getElementById('slideover-amount').textContent = `Lead: ${owner.name}`;
     document.getElementById('slideover-closing').textContent = comp.website ? comp.website.replace(/^https?:\/\//, '') : 'No website linked';
 
@@ -1126,7 +1696,7 @@ const App = {
       actionsEl.innerHTML = `
         <button onclick="App.openComposeEmailModal({ companyId: '${comp.id}', toEmail: '${firstEmail}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
         <button onclick="App.openAddDocumentModal({ companyId: '${comp.id}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
-        <button onclick="App.openAddDealModal()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">+ Add Initiative</button>
+        <button onclick="App.openAddDealModal()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">+ Add Partnership</button>
         <button onclick="App.openAddContactModal()" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-[11px] transition">+ Add Contact</button>
       `;
     }
@@ -1141,6 +1711,8 @@ const App = {
 
     this.activeRecordType = 'contact';
     this.activeRecordId = contactId;
+    this.activeRecordTab = 'timeline';
+    document.getElementById('btn-tab-contributions')?.classList.add('hidden');
 
     const comp = this.getCompany(ct.company_id);
     const owner = this.getUser(ct.owner_id);
@@ -1179,33 +1751,15 @@ const App = {
   },
 
   async setDealStageFromChevron(dealId, targetStageId) {
-    const st = this.stages.find(s => s.id === targetStageId);
-    if (!st) return;
-
-    if (st.stage_type === 'won') {
-      const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
-      const deal = dealsPool.find(d => d.id === dealId);
-      this.pendingWonDealId = dealId;
-      this.openWonModal(deal, st);
-      return;
-    }
-    if (st.stage_type === 'lost') {
-      const dealsPool = (this.allDeals && this.allDeals.length > 0) ? this.allDeals : this.deals;
-      const deal = dealsPool.find(d => d.id === dealId);
-      this.pendingLostDealId = dealId;
-      this.openLostModal(deal);
-      return;
-    }
-
-    await API.updateDeal(dealId, { stage_id: targetStageId, probability: st.probability });
-    await this.refreshData();
-    this.openRecordDetail(dealId);
-    this.showToast(`Stage updated to ${st.name}`);
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const deal = pool.find(d => d.id === dealId);
+    if (!deal || deal.stage_id === targetStageId) return;
+    await this.moveDealToStage(deal, targetStageId);
   },
 
   async setRecordTab(tab) {
     this.activeRecordTab = tab;
-    ['timeline', 'emails', 'documents', 'outreach', 'audits'].forEach(t => {
+    ['timeline', 'contributions', 'emails', 'documents', 'outreach', 'audits'].forEach(t => {
       const btn = document.getElementById('btn-tab-' + t);
       if (btn) {
         btn.className = t === tab
@@ -1250,10 +1804,11 @@ const App = {
 
         container.innerHTML = `
           <div class="space-y-5">
+            ${this.renderCompanyEditHtml(comp)}
             <div>
               <div class="flex items-center justify-between mb-2">
-                <h4 class="font-bold text-slate-800">Linked Initiatives (${lDeals.length})</h4>
-                <button onclick="App.openAddDealModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ New Initiative</button>
+                <h4 class="font-bold text-slate-800">Linked Partnerships (${lDeals.length})</h4>
+                <button onclick="App.openAddDealModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ New Partnership</button>
               </div>
               <div class="space-y-2">
                 ${lDeals.map(d => {
@@ -1262,10 +1817,10 @@ const App = {
                   return `
                     <div onclick="App.openRecordDetail('${d.id}')" class="p-3 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer transition flex items-center justify-between gap-2">
                       <div class="min-w-0">
-                        <div class="font-semibold text-slate-900 truncate">${d.title}</div>
-                        <div class="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5">
-                          <span class="px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${st.name}</span>
-                          <span>• ${d.donation_type || 'CSR Funds'}</span>
+                        <div class="font-semibold text-slate-900 truncate">${this._escapeHtml(this.pipelineName(d.pipeline_id))}</div>
+                        <div class="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span class="px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${this._escapeHtml(st.name)}</span>
+                          ${this.getDonationBadgeHtml(d)}
                         </div>
                       </div>
                       <div class="flex items-center space-x-2 shrink-0">
@@ -1274,7 +1829,7 @@ const App = {
                       </div>
                     </div>
                   `;
-                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No initiatives linked to this organization yet.</div>`}
+                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No partnerships linked to this organization yet.</div>`}
               </div>
             </div>
 
@@ -1318,27 +1873,22 @@ const App = {
         if (tabSeq !== this._tabSeq) return;
         container.innerHTML = `
           <div class="space-y-5">
-            <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 gap-3">
-              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Email</div><div class="font-semibold text-slate-800 mt-0.5">${ct.email || 'Not captured'}</div></div>
-              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Phone</div><div class="font-semibold text-slate-800 mt-0.5">${ct.phone || 'Not captured'}</div></div>
-              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Organization</div><div class="font-semibold text-teal-700 mt-0.5 cursor-pointer hover:underline" onclick="${ct.company_id ? `App.openCompanyDetail('${ct.company_id}')` : ''}">${comp ? comp.name : 'Direct Lead'}</div></div>
-              <div><div class="text-[10px] text-slate-400 uppercase font-bold">Title</div><div class="font-semibold text-slate-800 mt-0.5">${ct.title || 'Stakeholder'}</div></div>
-            </div>
+            ${this.renderContactEditHtml(ct, comp)}
             <div>
-              <h4 class="font-bold text-slate-800 mb-2">Related Initiatives (${lDeals.length})</h4>
+              <h4 class="font-bold text-slate-800 mb-2">Related Partnerships (${lDeals.length})</h4>
               <div class="space-y-2">
                 ${lDeals.map(d => {
                   const st = this.getStage(d.stage_id);
                   return `
                     <div onclick="App.openRecordDetail('${d.id}')" class="p-3 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer flex items-center justify-between">
                       <div>
-                        <div class="font-semibold text-slate-900">${d.title}</div>
-                        <span class="text-[10px] px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${st.name}</span>
+                        <div class="font-semibold text-slate-900">${this._escapeHtml(d.company_name || d.title)} <span class="text-[10px] text-slate-400 font-normal">${this._escapeHtml(this.pipelineName(d.pipeline_id))}</span></div>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded text-white font-semibold" style="background-color:${st.color}">${this._escapeHtml(st.name)}</span>
                       </div>
                       <span class="text-teal-700 font-semibold text-[11px]">Open &rarr;</span>
                     </div>
                   `;
-                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No initiatives linked to this contact yet.</div>`}
+                }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No partnerships linked to this contact yet.</div>`}
               </div>
             </div>
             ${this.renderCommentsSectionHtml('contact', ct.id, ctNotes)}
@@ -1364,40 +1914,8 @@ const App = {
       const priorityTag = (deal?.tags || []).find(t => /^P[012]$/i.test(t));
 
       container.innerHTML = `
-        <div class="space-y-5">
-          ${deal ? `
-            <div class="p-4 bg-slate-50/90 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pipeline Stage</div>
-                <div class="mt-1">
-                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold" style="background-color: ${dealStage.color}20; color: ${dealStage.color};">${this._escapeHtml(dealStage.name)}</span>
-                </div>
-              </div>
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Lead Owner</div>
-                <div class="mt-1 flex items-center space-x-1.5 font-semibold text-slate-800 text-xs">
-                  ${this.getOwnerAvatarHtml(dealOwner, 'w-5 h-5 text-[9px]')}
-                  <span>${this._escapeHtml(dealOwner.name)}</span>
-                </div>
-              </div>
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Target / Follow-up</div>
-                <div class="mt-1 font-semibold text-slate-800 text-xs">${this._escapeHtml(deal.closing_date || 'Ongoing')}${priorityTag ? ` <span class="ml-1 text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">${priorityTag}</span>` : ''}</div>
-              </div>
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Contribution Focus</div>
-                <div class="mt-1">${this.getDonationBadgeHtml(deal.donation_type)}</div>
-              </div>
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Partner Organization</div>
-                <div class="mt-1 font-semibold text-teal-700 text-xs truncate ${comp?.id ? 'cursor-pointer hover:underline' : ''}" onclick="${comp?.id ? `App.openCompanyDetail('${comp.id}')` : ''}">${this._escapeHtml(comp?.name || '—')}</div>
-              </div>
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Primary Contact</div>
-                <div class="mt-1 font-semibold text-slate-800 text-xs truncate ${ct?.id ? 'cursor-pointer text-teal-700 hover:underline' : ''}" onclick="${ct?.id ? `App.openContactDetail('${ct.id}')` : ''}">${this._escapeHtml(ct?.id ? this.formatContactName(ct) : '—')}</div>
-              </div>
-            </div>
-          ` : ''}
+        <div class="space-y-4">
+          ${deal ? this.renderDealOverviewHtml(deal) : ''}
 
           ${dealTasks.length > 0 ? `
             <div>
@@ -1428,6 +1946,48 @@ const App = {
               ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No timeline entries logged yet.</div>` : ''}
             </div>
           </div>
+        </div>
+      `;
+    } else if (tab === 'contributions') {
+      const params = deal ? { deal_id: deal.id } : (comp ? { company_id: comp.id } : {});
+      const rows = await API.getContributions(params).catch(() => []);
+      if (tabSeq !== this._tabSeq) return;
+      const units = (this.meta || this.defaultMeta()).units || {};
+      const fmt = r => {
+        const bits = [];
+        if (r.quantity) bits.push(`${Number(r.quantity).toLocaleString('en-IN')} ${units[r.contribution_type] === 'devices' ? 'devices' : 'units'}`);
+        if (r.amount) bits.push(`₹${Number(r.amount).toLocaleString('en-IN')}`);
+        if (r.volunteer_hours) bits.push(`${Number(r.volunteer_hours)} hours`);
+        return bits.join(' · ') || '—';
+      };
+      container.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-emerald-900 text-xs">Contributions received (${rows.length})</div>
+              <p class="text-[11px] text-emerald-800/80 mt-0.5">The first contribution marks them as "First contribution received"; a second makes them a repeat partner.</p>
+            </div>
+            ${deal ? `<button onclick="App.openContributionModal('${deal.id}')" class="px-3 py-1.5 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800 shrink-0">+ Record contribution</button>` : ''}
+          </div>
+          ${rows.length ? `
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500"><tr>
+                <th class="text-left py-2 px-3">Received</th><th class="text-left px-3">Type</th><th class="text-left px-3">Amount / count</th><th class="text-left px-3">Details</th><th class="text-left px-3">Acknowledged</th><th></th>
+              </tr></thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map(r => `
+                  <tr>
+                    <td class="py-2 px-3 whitespace-nowrap font-semibold text-slate-800">${this._escapeHtml(r.received_on)}</td>
+                    <td class="px-3">${this.contributionChip(r.contribution_type)}</td>
+                    <td class="px-3 font-semibold text-slate-800 whitespace-nowrap">${fmt(r)}</td>
+                    <td class="px-3 text-slate-600">${this._escapeHtml([r.description, r.programme, r.location].filter(Boolean).join(' · '))}${r.source === 'Sheet import' ? ' <span class="text-[9px] text-slate-400">(from sheet)</span>' : ''}</td>
+                    <td class="px-3"><label class="inline-flex items-center gap-1 text-[11px]"><input type="checkbox" ${r.acknowledgement_sent ? 'checked' : ''} onchange="App.toggleContributionAck('${r.id}', this.checked)" class="rounded border-slate-300 text-emerald-600" />${r.receipt_ref ? this._escapeHtml(r.receipt_ref) : ''}</label></td>
+                    <td class="px-2 text-right"><button onclick="App.deleteContribution('${r.id}')" class="text-[10px] text-rose-600 hover:underline">Delete</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">Nothing recorded yet. When laptops, funds or volunteer hours come in, record them here.</div>`}
         </div>
       `;
     } else if (tab === 'emails') {
@@ -1707,7 +2267,7 @@ const App = {
     const isSheetTimeline = rawNote.startsWith('Status:');
     const headerTitle = isSheetTimeline
       ? `Outreach Summary · ${this._escapeHtml(tp.channel || 'Outreach')}`
-      : `${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.direction)}`;
+      : `${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.source && tp.source !== 'Manual' ? tp.source : tp.direction)}`;
 
     return `
       <div class="p-4 bg-white rounded-xl border border-slate-200 hover:border-teal-300 transition shadow-2xs">
@@ -1729,78 +2289,121 @@ const App = {
     if (!this.currentUser) return;
     const isMember = this.currentUser.role === 'Member';
     const today = new Date().toISOString().slice(0, 10);
+    const esc = v => this._escapeHtml(v || '');
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const ov = this.homeOverview || {};
+    const pool = (this.allDeals && this.allDeals.length) ? this.allDeals : this.deals;
+    const mine = (this.activeScope === 'my' || isMember) ? pool.filter(d => d.owner_id === this.currentUser.id) : pool;
 
-    const greetingEl = document.getElementById('home-greeting');
-    if (greetingEl) {
-      greetingEl.textContent = `Welcome back, ${this.currentUser.name}`;
-    }
+    const hour = new Date().getHours();
+    set('home-greeting', `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${this.currentUser.name.split(' ')[0]}`);
 
-    // Scoped deals for home metrics
-    const dealsToCount = (this.activeScope === 'my' || isMember)
-      ? this.deals.filter(d => d.owner_id === this.currentUser.id)
-      : this.deals;
+    // KPIs
+    const open = mine.filter(d => this.dealStageType(d) === 'open');
+    const temps = (this.meta && this.meta.temperatures) || [];
+    const tempCounts = temps.slice(0, 2).map(t => `${open.filter(d => d.temperature === t).length} ${t.toLowerCase()}`).join(' · ');
+    const partners = mine.filter(d => [5, 6].includes(d.master_group));
+    const repeat = mine.filter(d => d.master_group === 6).length;
+    set('home-stat-prospects', open.length);
+    set('home-stat-prospects-sub', tempCounts || '\u00a0');
+    set('home-stat-partners', partners.length);
+    set('home-stat-partners-sub', `${partners.length - repeat} first · ${repeat} repeat`);
+    const impact = ov.impact || {};
+    set('home-stat-devices', Number(impact.devices || 0).toLocaleString('en-IN'));
+    set('home-stat-devices-sub', `${impact.contributions || 0} contributions · ${impact.pending_acknowledgements || 0} awaiting thank-you`);
 
-    const openDeals = dealsToCount.filter(d => this.getStage(d.stage_id).stage_type === 'open');
-    const meetingsDeals = dealsToCount.filter(d => {
-      const st = this.getStage(d.stage_id);
-      return (st.name || '').toLowerCase().includes('meeting') || (st.name || '').toLowerCase().includes('proposal') || (st.name || '').toLowerCase().includes('synergy') || (st.name || '').toLowerCase().includes('alignment');
-    });
-
-    // Scoped tasks
     const relevantTasks = (this.activeScope === 'my' || isMember)
-      ? this.tasks.filter(t => t.owner_id === this.currentUser.id || !t.owner_id)
+      ? this.tasks.filter(t => t.owner_id === this.currentUser.id)
       : this.tasks;
-
-    const todayTasks = relevantTasks.filter(t => t.due_at === today && t.status !== 'Completed');
-    const overdueTasks = relevantTasks.filter(t => t.due_at < today && t.status !== 'Completed');
-
-    const prospectsEl = document.getElementById('home-stat-prospects');
-    if (prospectsEl) prospectsEl.textContent = openDeals.length;
-    const meetingsEl = document.getElementById('home-stat-meetings');
-    if (meetingsEl) meetingsEl.textContent = meetingsDeals.length;
-    const tasksEl = document.getElementById('home-stat-tasks');
-    if (tasksEl) tasksEl.textContent = todayTasks.length;
-    const overdueEl = document.getElementById('home-stat-overdue');
-    if (overdueEl) overdueEl.textContent = overdueTasks.length;
-
-    const countPill = document.getElementById('home-tasks-count-pill');
-    if (countPill) countPill.textContent = `${todayTasks.length} Tasks`;
+    const pending = relevantTasks.filter(t => t.status !== 'Completed');
+    const todayTasks = pending.filter(t => t.due_at === today);
+    const overdueTasks = pending.filter(t => t.due_at < today);
+    set('home-stat-tasks', todayTasks.length);
+    set('home-stat-overdue', overdueTasks.length);
+    set('home-tasks-count-pill', `${todayTasks.length + overdueTasks.length}`);
 
     const tasksList = document.getElementById('home-today-tasks');
     if (tasksList) {
-      tasksList.innerHTML = todayTasks.map(t => `
-        <div class="py-2.5 flex items-center justify-between">
-          <div class="flex items-center space-x-2.5">
-            <input type="checkbox" onchange="App.toggleTask('${t.id}')" class="rounded border-slate-300 text-teal-600 focus:ring-0" />
-            <span class="font-medium text-slate-800">${t.subject}</span>
-          </div>
-          <span class="text-[10px] ${t.priority === 'High' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'} font-bold px-1.5 py-0.5 rounded">${t.priority}</span>
-        </div>
-      `).join('') || `<div class="py-6 text-center text-slate-400">All follow-ups for today completed.</div>`;
+      const rows = [...overdueTasks.sort((a, b) => a.due_at.localeCompare(b.due_at)), ...todayTasks];
+      tasksList.innerHTML = rows.slice(0, 40).map(t => `
+        <div class="py-2 flex items-start justify-between gap-2">
+          <label class="flex items-start gap-2 min-w-0 cursor-pointer">
+            <input type="checkbox" onchange="App.toggleTask('${t.id}')" class="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-0" />
+            <span class="text-slate-800 leading-snug ${t.related_id ? 'hover:underline' : ''}" ${t.related_id ? `onclick="event.preventDefault(); App.openRecordDetail('${t.related_id}')"` : ''}>${esc(t.subject)}</span>
+          </label>
+          <span class="text-[10px] shrink-0 ${t.due_at < today ? 'text-rose-600 font-bold' : 'text-slate-400'}">${t.due_at < today ? 'Overdue ' + esc(t.due_at.slice(5)) : 'Today'}</span>
+        </div>`).join('') || `<div class="py-6 text-center text-slate-400">Nothing due. Nice work.</div>`;
     }
 
+    // Pipeline at a glance (all three pipelines, grouped)
     const funnelEl = document.getElementById('home-stage-funnel');
     if (funnelEl) {
-      const currentPipe = (this.activePipelineId && this.activePipelineId !== 'master') ? this.activePipelineId : 'corporate';
-      const activeStages = this.stages.filter(s => s.pipeline_id === currentPipe && s.stage_type === 'open');
-      funnelEl.innerHTML = activeStages.map(st => {
-        const stageDeals = openDeals.filter(d => d.stage_id === st.id);
-        const pct = openDeals.length > 0 ? Math.round((stageDeals.length / openDeals.length) * 100) : 0;
+      const groups = (this.meta && this.meta.master_groups) || this.defaultMeta().master_groups;
+      const total = mine.length || 1;
+      funnelEl.innerHTML = groups.map(g => {
+        const n = mine.filter(d => d.master_group === g.group).length;
         return `
-          <div class="space-y-1">
-            <div class="flex justify-between text-xs">
-              <span class="font-semibold text-slate-700 flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full" style="background-color: ${st.color}"></span>
-                ${st.name}
-              </span>
-              <span class="font-bold text-slate-800">${stageDeals.length} ${stageDeals.length === 1 ? 'lead' : 'leads'}</span>
-            </div>
-            <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-              <div class="h-full rounded-full" style="width: ${Math.max(pct, stageDeals.length > 0 ? 15 : 0)}%; background-color: ${st.color}"></div>
-            </div>
-          </div>
-        `;
+          <div class="space-y-1 cursor-pointer" onclick="App.navigate('pipelines'); App.setPipeline('master')">
+            <div class="flex justify-between"><span class="font-medium text-slate-700 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${g.color}"></span>${esc(g.name)}</span><span class="font-bold text-slate-800">${n}</span></div>
+            <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${n ? Math.max(4, Math.round(n / total * 100)) : 0}%;background:${g.color}"></div></div>
+          </div>`;
       }).join('');
+    }
+    const tempEl = document.getElementById('home-temperature');
+    if (tempEl) {
+      tempEl.innerHTML = ((this.meta && this.meta.temperatures) || []).map(t => `${this.temperatureChip(t)}<span class="text-slate-600 font-semibold mr-2">${open.filter(d => d.temperature === t).length}</span>`).join('');
+    }
+
+    // Upcoming meetings & deadlines (meetings from the timeline + dated next steps)
+    const meetEl = document.getElementById('home-meetings');
+    if (meetEl) {
+      const items = [];
+      (ov.upcoming_meetings || []).forEach(m => items.push({ date: String(m.occurred_at).slice(0, 10), company: m.company_name, text: (m.note || '').split('\n').slice(1).join(' ') || m.outcome, who: m.sama_side, deal: m.deal_id, kind: m.outcome }));
+      open.filter(d => d.upcoming_meeting && !items.some(i => i.deal === d.id)).forEach(d => items.push({ date: d.next_step_due || '', company: d.company_name, text: d.upcoming_meeting, who: this.getUser(d.owner_id).name, deal: d.id, kind: 'Upcoming' }));
+      for (let i = items.length - 1; i >= 0; i--) if (items[i].date && items[i].date < today) items.splice(i, 1);
+      items.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+      meetEl.innerHTML = items.slice(0, 12).map(i => `
+        <div class="py-2 cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded" onclick="App.openRecordDetail('${i.deal}')">
+          <div class="flex items-center justify-between gap-2"><span class="font-semibold text-slate-900 truncate">${esc(i.company)}</span><span class="text-[10px] font-bold text-indigo-700 shrink-0">${esc(i.date ? new Date(i.date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '')}</span></div>
+          <div class="text-[11px] text-slate-600 leading-snug">${esc(i.text)}</div>
+          ${i.who ? `<div class="text-[10px] text-slate-400 mt-0.5">Sama: ${esc(i.who)}</div>` : ''}
+        </div>`).join('') || `<div class="py-6 text-center text-slate-400">No meetings scheduled.</div>`;
+    }
+
+    // Leadership asks
+    const leadEl = document.getElementById('home-leadership');
+    const asks = ov.leadership_asks || [];
+    set('home-leadership-count', asks.length);
+    if (leadEl) {
+      leadEl.innerHTML = asks.map(a => `
+        <div class="p-2.5 rounded-lg border border-amber-200 bg-amber-50/40 cursor-pointer hover:bg-amber-50" onclick="App.openRecordDetail('${a.id}')">
+          <div class="flex items-center justify-between gap-2"><span class="font-semibold text-slate-900">${esc(a.company_name || a.title)}</span><span class="text-[10px] text-slate-500">${esc(this.getUser(a.owner_id).name)}</span></div>
+          <div class="text-[11px] text-amber-900 mt-0.5 whitespace-pre-line leading-snug">${esc(a.leadership_ask || 'Input needed')}</div>
+        </div>`).join('') || `<div class="py-6 text-center text-slate-400">No open asks for leadership.</div>`;
+    }
+
+    // Gone quiet
+    const quietEl = document.getElementById('home-quiet');
+    const quiet = ov.gone_quiet || [];
+    set('home-quiet-count', quiet.length);
+    if (quietEl) {
+      quietEl.innerHTML = quiet.map(q => {
+        const days = this.daysSince(q.last_activity_at);
+        return `
+          <div class="py-2 flex items-start justify-between gap-2 cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded" onclick="App.openRecordDetail('${q.id}')">
+            <div class="min-w-0"><div class="font-semibold text-slate-900 truncate">${esc(q.company_name || q.title)} ${this.priorityChip(q.priority)}</div><div class="text-[11px] text-slate-500 truncate">${esc(q.next_step || q.stage_name)}</div></div>
+            <div class="text-right shrink-0"><div class="text-[11px] font-bold ${days > 21 ? 'text-rose-600' : 'text-amber-700'}">${days !== null ? days + 'd' : '—'}</div><div class="text-[10px] text-slate-400">${esc(this.getUser(q.owner_id).name)}</div></div>
+          </div>`;
+      }).join('') || `<div class="py-6 text-center text-slate-400">Everyone has been contacted recently.</div>`;
+    }
+
+    // Live accounts by owner
+    const ownerEl = document.getElementById('home-by-owner');
+    if (ownerEl) {
+      const rows = Object.entries(ov.by_owner || {}).map(([uid, v]) => ({ name: uid === 'unassigned' ? 'To confirm' : this.getUser(uid).name, ...v }))
+        .sort((a, b) => b.live - a.live);
+      ownerEl.innerHTML = rows.map(r => `<tr><td class="py-1.5 font-semibold text-slate-800">${esc(r.name)}</td><td class="text-right">${r.partners}</td><td class="text-right text-rose-700 font-semibold">${r.hot}</td><td class="text-right">${r.warm}</td><td class="text-right">${r.waiting}</td><td class="text-right font-bold">${r.live}</td></tr>`).join('')
+        || `<tr><td colspan="6" class="py-4 text-center text-slate-400">No data yet.</td></tr>`;
     }
   },
 
@@ -1883,7 +2486,7 @@ const App = {
     }).join('');
   },
 
-  // Companies / Partner Organizations (Dynamically scoped by Role / View)
+  // Companies / Organisations (Dynamically scoped by Role / View)
   renderCompanies() {
     const grid = document.getElementById('companies-grid');
     if (!grid) return;
@@ -1922,26 +2525,27 @@ const App = {
       const dealCount = Math.max(lDeals.length, co.deals_count || 0);
       const owner = this.getUser(co.owner_id);
 
-      let sectorBadge = co.industry || 'Corporate Partner';
-      let sectorColor = 'bg-blue-50 text-blue-700 border-blue-200';
-      if (sectorBadge.includes('NGO')) sectorColor = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      else if (sectorBadge.includes('Foundation') || sectorBadge.includes('Philanthropic')) sectorColor = 'bg-purple-50 text-purple-700 border-purple-200';
-      else if (sectorBadge.includes('Government')) sectorColor = 'bg-amber-50 text-amber-700 border-amber-200';
-
+      const sectorBadge = co.category || co.industry || '';
+      const sc = this.lookupColor('org_category', co.category, '#2563eb');
+      const sectorColor = '';
+      const lead = lDeals[0];
+      const leadStage = lead ? this.getStage(lead.stage_id) : null;
+      const subtitle = lead ? `${leadStage.name}${lead.discussing ? ' · ' + lead.discussing : ''}` : (co.location || '');
       return `
         <div onclick="App.openCompanyDetail('${co.id}')" class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition cursor-pointer flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <h3 class="font-bold text-sm text-slate-900 truncate" title="${co.name}">${co.name}</h3>
+                <h3 class="font-bold text-sm text-slate-900 truncate" title="${this._escapeHtml(co.name)}">${this._escapeHtml(co.name)}</h3>
                 ${co.website ? `
                   <a href="${co.website.startsWith('http') ? co.website : 'https://' + co.website}" target="_blank" onclick="event.stopPropagation()" class="text-[11px] text-teal-700 hover:underline mt-0.5 inline-block truncate max-w-[200px]">
                     ${co.website.replace('https://', '').replace('http://', '').replace(/\/$/, '')} &nearr;
                   </a>
-                ` : `<div class="text-[11px] text-slate-400 mt-0.5">${co.domain || 'Click to view details & docs'}</div>`}
+                ` : ''}
+                ${subtitle ? `<div class="text-[11px] text-slate-500 mt-0.5 line-clamp-2">${this._escapeHtml(subtitle)}</div>` : ''}
               </div>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${sectorColor} shrink-0">
-                ${sectorBadge}
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0" style="background:${sc}14;color:${sc};border-color:${sc}55">
+                ${this._escapeHtml(sectorBadge)}
               </span>
             </div>
             ${co.location ? `<div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> ${co.location}</div>` : ''}
@@ -1951,7 +2555,7 @@ const App = {
             <div class="flex items-center space-x-3 text-[11px] text-slate-500">
               <span><strong>${contactCount}</strong> Contacts</span>
               <span>•</span>
-              <span><strong>${dealCount}</strong> Initiatives</span>
+              <span><strong>${dealCount}</strong> Partnerships</span>
             </div>
             <div class="flex items-center space-x-1.5">
               ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
@@ -1971,64 +2575,39 @@ const App = {
   renderProducts() {
     const grid = document.getElementById('products-grid');
     if (!grid) return;
+    const progs = (this.products || []).filter(p => p.is_active !== false);
     const badgeCount = document.getElementById('badge-programs-count');
-    if (badgeCount) badgeCount.textContent = `${this.products ? this.products.length : 0} Active Impact Programs`;
-
+    if (badgeCount) badgeCount.textContent = `${progs.length} programme${progs.length === 1 ? '' : 's'}`;
     const isMember = this.currentUser && this.currentUser.role === 'Member';
     const addBtn = document.getElementById('btn-add-program');
     if (addBtn) addBtn.style.display = isMember ? 'none' : 'inline-flex';
-
-    if (!this.products || this.products.length === 0) {
-      grid.innerHTML = `
-        <div class="col-span-3 text-center py-12 text-slate-400 text-xs">
-          No impact programs added yet. Click "+ Add Program" to create one.
-        </div>
-      `;
+    const pool = this.allDeals || [];
+    const progsOf = d => { let p = d.programmes; if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = []; } } return p || []; };
+    if (!progs.length) {
+      grid.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-400 text-xs">No programmes yet.${isMember ? '' : ' Add them here or in Settings → Programmes.'}</div>`;
       return;
     }
-
-    const defaultTracks = ['Corporate CSR Track', 'Fellowship Cohort Track', 'Grassroots Implementation Track', 'Strategic Alliance Track'];
-    grid.innerHTML = this.products.map((p, idx) => {
-      let trackBadge = defaultTracks[idx % defaultTracks.length];
-      let cleanDesc = p.description || 'Core social impact outreach track designed for institutional alignment.';
-      if (cleanDesc.startsWith('[') && cleanDesc.includes(']')) {
-        trackBadge = cleanDesc.split(']')[0].replace('[', '').trim();
-        cleanDesc = cleanDesc.split(']')[1].trim();
-      }
-
+    grid.innerHTML = progs.map(p => {
+      const linked = pool.filter(d => progsOf(d).includes(p.name));
+      const contributing = linked.filter(d => [5, 6].includes(d.master_group)).length;
       return `
-        <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 hover:shadow-xs transition flex flex-col justify-between">
+        <div class="p-5 rounded-2xl border border-slate-200 bg-white hover:border-teal-400 transition flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2">
-              <div class="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700 shrink-0">
-                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
-                  <path d="M6 6h10"/>
-                  <path d="M6 10h10"/>
-                </svg>
-              </div>
-              <span class="text-[10px] font-bold text-teal-800 bg-teal-50/80 px-2.5 py-1 rounded-full border border-teal-200/60 truncate">
-                ${trackBadge}
-              </span>
+              <h3 class="font-bold text-sm text-slate-900 leading-snug">${this._escapeHtml(p.name)}</h3>
+              <span class="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200 whitespace-nowrap">${linked.length} linked</span>
             </div>
-            <h3 class="font-bold text-sm text-slate-900 mt-3.5 leading-snug">${p.name}</h3>
-            <p class="text-xs text-slate-500 mt-2 leading-relaxed">${cleanDesc}</p>
-          </div>
-          <div class="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span class="text-[11px] font-semibold text-slate-400">Track ID: ${p.id.toUpperCase()}</span>
-            <div class="flex items-center space-x-2">
-              ${!isMember ? `
-                <button onclick="App.deleteProgram('${p.id}')" title="Delete Program" class="text-slate-400 hover:text-red-600 transition p-1">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-              ` : ''}
-              <button onclick="App.quickCreate('deal')" class="text-teal-700 hover:text-teal-900 font-semibold flex items-center space-x-1 transition">
-                <span>+ Attach to Initiative</span>
-              </button>
+            <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${this._escapeHtml(p.description || '')}</p>
+            <div class="mt-3 flex flex-wrap gap-1">
+              ${linked.slice(0, 8).map(d => `<button onclick="App.openRecordDetail('${d.id}')" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-700">${this._escapeHtml(d.company_name || d.title)}</button>`).join('')}
+              ${linked.length > 8 ? `<span class="text-[10px] text-slate-400">+${linked.length - 8} more</span>` : ''}
             </div>
           </div>
-        </div>
-      `;
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span>${contributing} contributing partner${contributing === 1 ? '' : 's'} · ${p.contributions || 0} contributions</span>
+            ${!isMember ? `<button onclick="App.navigate('settings'); App.renderSettings('programmes')" class="text-teal-700 font-semibold hover:underline">Edit</button>` : ''}
+          </div>
+        </div>`;
     }).join('');
   },
 
@@ -2090,7 +2669,7 @@ const App = {
           let relatedLabel = '';
           if (t.related_id) {
             const deal = this.deals.find(d => d.id === t.related_id);
-            if (deal) relatedLabel = `• Initiative: ${deal.title}`;
+            if (deal) relatedLabel = `• Partnership: ${deal.title}`;
             else {
               const comp = this.companies.find(c => c.id === t.related_id);
               if (comp) relatedLabel = `• Partner: ${comp.name}`;
@@ -2106,10 +2685,10 @@ const App = {
               <div class="flex items-start space-x-3 min-w-0">
                 <input type="checkbox" onchange="App.toggleTask('${t.id}')" ${isDone ? 'checked' : ''} class="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-0 cursor-pointer" />
                 <div class="min-w-0">
-                  <div class="font-semibold text-xs text-slate-900 leading-snug ${isDone ? 'line-through text-slate-400' : ''}">${t.subject}</div>
+                  <div class="font-semibold text-xs text-slate-900 leading-snug ${isDone ? 'line-through text-slate-400' : ''}">${this._escapeHtml(t.subject)}</div>
                   <div class="text-[11px] text-slate-500 mt-1 flex items-center space-x-2 truncate">
-                    <span class="px-1.5 py-0.2 rounded border text-[10px] ${prioClass}">${t.priority}</span>
-                    <span class="${isOverdue ? 'text-rose-600 font-bold bg-rose-50 px-1.5 py-0.2 rounded' : 'text-slate-400'}">Due: ${t.due_at}</span>
+                    <select onclick="event.stopPropagation()" onchange="App.updateTaskField('${t.id}', 'priority', this.value)" class="px-1 py-0 rounded border text-[10px] ${prioClass}">${['High', 'Medium', 'Low'].map(p => `<option ${t.priority === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+                    <label class="${isOverdue ? 'text-rose-600 font-bold bg-rose-50 px-1.5 py-0.2 rounded' : 'text-slate-400'}">Due <input type="date" value="${this._escapeHtml(t.due_at || '')}" onclick="event.stopPropagation()" onchange="App.updateTaskField('${t.id}', 'due_at', this.value)" class="bg-transparent border-0 p-0 text-[11px] ${isOverdue ? 'text-rose-600 font-bold' : 'text-slate-500'}" /></label>
                     <span class="text-slate-500 truncate font-medium">${relatedLabel}</span>
                   </div>
                 </div>
@@ -2132,21 +2711,50 @@ const App = {
     `;
   },
 
+  async updateTaskField(id, field, value) {
+    try {
+      await API.updateTask(id, { [field]: value });
+      this.tasks = await API.getTasks();
+      this.renderActivities();
+      this.renderHome();
+      this.showToast('Task updated');
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
   // Bigin Reports State & Selector
-  biginReportPipeline: 'corporate',
+  biginReportPipeline: null,
 
   async setBiginPipeline(pipeId) {
     this.biginReportPipeline = pipeId;
-    ['corporate', 'ngo', 'grants'].forEach(p => {
-      const btn = document.getElementById(`bigin-pipe-${p}`);
-      if (!btn) return;
-      if (p === pipeId) {
-        btn.className = 'px-3 py-1 rounded-md font-semibold text-teal-800 bg-teal-50 transition';
-      } else {
-        btn.className = 'px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition';
-      }
-    });
+    this.renderReportPipelineToggles();
     await this.renderReports();
+  },
+
+  renderReportPipelineToggles() {
+    const box = document.getElementById('bigin-pipe-toggles');
+    if (!box) return;
+    box.innerHTML = this.pipelines.map(p => `<button type="button" onclick="App.setBiginPipeline('${p.id}')" class="px-3 py-1 rounded-md transition ${p.id === this.biginReportPipeline ? 'font-semibold text-teal-800 bg-teal-50' : 'font-medium text-slate-600 hover:text-slate-900'}">${this._escapeHtml(p.name)}</button>`).join('');
+  },
+
+  populatePipelineSelects() {
+    const opts = this.pipelines.map(p => `<option value="${p.id}">${this._escapeHtml(p.name)}</option>`).join('');
+    ['add-deal-pipeline', 'stage-modal-pipeline'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = opts;
+      if (prev && this.pipelines.some(p => p.id === prev)) el.value = prev;
+    });
+    const src = document.getElementById('add-deal-source');
+    if (src) {
+      const prev = src.value;
+      src.innerHTML = ((this.meta && this.meta.channels) || []).map(c => `<option>${this._escapeHtml(c)}</option>`).join('');
+      if (prev) src.value = prev;
+    }
+    const grp = document.getElementById('stage-modal-group');
+    if (grp) grp.innerHTML = ((this.meta && this.meta.master_groups) || []).map(g => `<option value="${g.group}">${g.group}. ${this._escapeHtml(g.name)}</option>`).join('');
   },
 
   // Reports (Zoho Bigin CRM Reports & Overview - Role-Scoped)
@@ -2171,8 +2779,9 @@ const App = {
       if (wonEl) wonEl.textContent = data.kpis.secured_partnerships;
       const wonStepsEl = document.getElementById('bigin-kpi-won-steps');
       if (wonStepsEl) {
-        wonStepsEl.textContent = `${data.kpis.first_donation_partners || 0} First Donation • ${data.kpis.recurring_donation_partners || 0} Recurring`;
+        wonStepsEl.textContent = `${data.kpis.first_donation_partners || 0} first contribution • ${data.kpis.recurring_donation_partners || 0} repeat`;
       }
+      this.renderImpactSection(this.biginReportPipeline);
       const sucSub = document.getElementById('bigin-kpi-success-sub');
       if (sucSub) sucSub.textContent = `${data.kpis.partnership_success_rate}%`;
 
@@ -2188,11 +2797,7 @@ const App = {
 
       // 2. Funnel Label
       const funnelLabel = document.getElementById('bigin-funnel-pipe-label');
-      if (funnelLabel) {
-        if (this.biginReportPipeline === 'corporate') funnelLabel.textContent = 'Corporate Outreach';
-        else if (this.biginReportPipeline === 'ngo') funnelLabel.textContent = 'NGO Partners';
-        else if (this.biginReportPipeline === 'grants') funnelLabel.textContent = 'Grants & Fellowship';
-      }
+      if (funnelLabel) funnelLabel.textContent = this.pipelineName(this.biginReportPipeline);
 
       // 3. Stage Funnel Bars
       const stagesContainer = document.getElementById('bigin-stages-funnel');
@@ -2258,51 +2863,65 @@ const App = {
         }
       }
 
-      // 5b. Contribution / Donation Types Distribution
+      // 5b. Contribution mix: per type, partnerships in discussion / onboarded, and what has been received
       const dtContainer = document.getElementById('bigin-donation-types-container');
       if (dtContainer) {
-        const dTypes = data.donation_types || [];
-        const totalDt = dTypes.reduce((acc, d) => acc + d.count, 0) || 1;
-        if (dTypes.length === 0) {
-          dtContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No initiatives categorized yet.</div>`;
+        const mix = data.contribution_mix || [];
+        const fmtINR = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+        if (!mix.length) {
+          dtContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No contribution types recorded yet.</div>`;
         } else {
-          dtContainer.innerHTML = dTypes.map(d => {
-            const pct = Math.round((d.count / totalDt) * 100);
+          const maxN = Math.max(1, ...mix.map(m => m.discussing + m.onboarded + m.closed));
+          dtContainer.innerHTML = mix.map(m => {
+            const total = m.discussing + m.onboarded + m.closed;
+            const received = [];
+            if (m.received_qty) received.push(`${m.received_qty.toLocaleString('en-IN')} ${m.unit && m.unit !== 'INR' && m.unit !== 'hours' ? m.unit : 'items'}`);
+            if (m.received_amount) received.push(fmtINR(m.received_amount));
+            if (m.received_hours) received.push(`${m.received_hours.toLocaleString('en-IN')} hrs`);
+            const w = (n) => `${(n / maxN) * 100}%`;
             return `
               <div class="space-y-1">
                 <div class="flex items-center justify-between text-xs">
-                  <span class="font-medium text-slate-700">${d.donation_type || 'CSR Funds'}</span>
-                  <span class="font-bold text-slate-900">${d.count} (${pct}%)</span>
+                  <span class="font-medium text-slate-700">${this.contributionChip(m.type)}</span>
+                  <span class="font-bold text-slate-900">${total}</span>
                 </div>
-                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div class="h-2 rounded-full bg-indigo-600 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
+                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex" title="Onboarded ${m.onboarded} · In discussion ${m.discussing} · Closed ${m.closed}">
+                  <div class="h-2 bg-emerald-600" style="width:${w(m.onboarded)}"></div>
+                  <div class="h-2 bg-indigo-400" style="width:${w(m.discussing)}"></div>
+                  <div class="h-2 bg-slate-300" style="width:${w(m.closed)}"></div>
                 </div>
-              </div>
-            `;
-          }).join('');
+                <div class="flex justify-between text-[10px] text-slate-500">
+                  <span>${m.onboarded} onboarded · ${m.discussing} in discussion${m.closed ? ` · ${m.closed} closed` : ''}</span>
+                  <span class="font-semibold text-emerald-700">${received.length ? 'Received: ' + received.join(', ') : ''}</span>
+                </div>
+              </div>`;
+          }).join('') + (data.contribution_not_specified
+            ? `<div class="text-[10px] text-slate-400 pt-2 border-t border-slate-100">${data.contribution_not_specified} partnerships don't have a contribution type yet. Set it on the record.</div>`
+            : '');
         }
       }
 
-      // 6. Lead Sources Distribution
+      // 6. How partners were reached (outreach channel of each partnership)
       const srcContainer = document.getElementById('bigin-sources-container');
       if (srcContainer) {
-        const totalSources = data.sources.reduce((acc, s) => acc + s.count, 0) || 1;
-        if (data.sources.length === 0) {
-          srcContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No contact sources identified.</div>`;
+        const known = data.reach_known || 0, totalP = data.reach_total || 0;
+        const sub = document.getElementById('bigin-sources-sub');
+        if (sub) sub.textContent = `Outreach channel per partnership · known for ${known} of ${totalP} (Email + Call counts under both)`;
+        if (!data.sources.length) {
+          srcContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No outreach channels recorded yet.</div>`;
         } else {
           srcContainer.innerHTML = data.sources.map(s => {
-            const pct = Math.round((s.count / totalSources) * 100);
+            const pct = Math.round((s.count / (known || 1)) * 100);
             return `
               <div class="space-y-1">
                 <div class="flex items-center justify-between text-xs">
-                  <span class="font-medium text-slate-700">${s.source || 'Direct Outreach'}</span>
-                  <span class="font-bold text-slate-900">${s.count} (${pct}%)</span>
+                  <span class="font-medium text-slate-700">${s.source}</span>
+                  <span class="font-bold text-slate-900">${s.count} <span class="font-normal text-slate-400">(${pct}%)</span></span>
                 </div>
                 <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div class="h-2 rounded-full bg-blue-600 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
+                  <div class="h-2 rounded-full bg-blue-600 transition-all" style="width: ${Math.max(pct, 3)}%;"></div>
                 </div>
-              </div>
-            `;
+              </div>`;
           }).join('');
         }
       }
@@ -2311,11 +2930,11 @@ const App = {
       const dealsTbody = document.getElementById('bigin-deals-report-tbody');
       const badge = document.getElementById('bigin-total-deals-badge');
       const filteredReportDeals = data.deals || [];
-      if (badge) badge.textContent = `${filteredReportDeals.length} Initiatives`;
+      if (badge) badge.textContent = `${filteredReportDeals.length} Partnerships`;
 
       if (dealsTbody) {
         if (filteredReportDeals.length === 0) {
-          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No initiatives found.</td></tr>`;
+          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No partnerships found.</td></tr>`;
         } else {
           dealsTbody.innerHTML = filteredReportDeals.map(d => `
             <tr class="hover:bg-slate-50 transition">
@@ -2326,7 +2945,7 @@ const App = {
               </td>
               <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
               <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
-              <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d.donation_type)}</td>
+              <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d)}</td>
               <td class="py-2.5 px-3">
                 <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
               </td>
@@ -2364,6 +2983,358 @@ const App = {
       }
     } catch (e) {
       console.error('Error rendering Zoho Bigin reports:', e);
+    }
+  },
+
+  async renderImpactSection(pipelineId) {
+    const box = document.getElementById('reports-impact');
+    if (!box) return;
+    try {
+      const imp = await API.getImpact(pipelineId && pipelineId !== 'all' ? pipelineId : '');
+      const t = imp.totals || {};
+      const esc = v => this._escapeHtml(v || '');
+      box.innerHTML = `
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-100"><div class="text-[11px] text-indigo-800">Devices received</div><div class="text-2xl font-extrabold text-indigo-900">${Number(t.devices || 0).toLocaleString('en-IN')}</div></div>
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100"><div class="text-[11px] text-emerald-800">Funds received</div><div class="text-2xl font-extrabold text-emerald-900">₹${Number(t.funds_inr || 0).toLocaleString('en-IN')}</div></div>
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-100"><div class="text-[11px] text-sky-800">Volunteer hours</div><div class="text-2xl font-extrabold text-sky-900">${Number(t.volunteer_hours || 0).toLocaleString('en-IN')}</div></div>
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-100"><div class="text-[11px] text-amber-800">Awaiting thank-you / receipt</div><div class="text-2xl font-extrabold text-amber-900">${t.pending_acknowledgements || 0}</div></div>
+        </div>
+        <div>
+          <div class="text-[11px] font-bold text-slate-600 mb-1">By partner</div>
+          <table class="w-full"><tbody class="divide-y divide-slate-100">
+            ${(imp.by_partner || []).slice(0, 10).map(p => `<tr><td class="py-1.5 font-semibold text-slate-800">${esc(p.name)}</td><td class="text-right text-slate-600">${p.count} contribution${p.count > 1 ? 's' : ''}</td><td class="text-right">${p.devices ? p.devices + ' devices' : ''}</td><td class="text-right">${p.amount ? '₹' + Number(p.amount).toLocaleString('en-IN') : ''}</td></tr>`).join('')
+              || '<tr><td class="py-4 text-center text-slate-400">No contributions recorded yet.</td></tr>'}
+          </tbody></table>
+        </div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="text-slate-400">${this._escapeHtml(e.message)}</div>`;
+    }
+  },
+
+  // ---------------- Sheet view: workbook layouts rebuilt from live CRM data ----------------
+  sheetLayout: 'consolidated',
+  sheetData: null,
+  sheetTab: null,
+
+  async setSheetLayout(layout) {
+    this.sheetLayout = layout;
+    this.sheetTab = null;
+    await this.loadSheetLayout();
+  },
+
+  async loadSheetLayout() {
+    ['consolidated', 'tracker'].forEach(l => {
+      const b = document.getElementById(`sheet-layout-${l}`);
+      if (b) b.className = `px-3 py-1 rounded-md ${l === this.sheetLayout ? 'font-semibold bg-white shadow-xs text-teal-800' : 'font-medium text-slate-600'}`;
+    });
+    const box = document.getElementById('sheet-table');
+    if (box) box.innerHTML = '<div class="p-8 text-xs text-slate-400">Loading…</div>';
+    try {
+      this.sheetData = await API.getSheetLayout(this.sheetLayout);
+      const names = this.sheetData.tabs.map(t => t.name);
+      if (!this.sheetTab || !names.includes(this.sheetTab)) this.sheetTab = names.find(n => n !== 'Summary') || names[0];
+      this.renderSheetTab();
+    } catch (e) {
+      if (box) box.innerHTML = `<div class="p-8 text-xs text-rose-600">${this._escapeHtml(e.message)}</div>`;
+    }
+  },
+
+  renderSheetTab() {
+    if (!this.sheetData) return;
+    const tabsEl = document.getElementById('sheet-tabs');
+    if (tabsEl) {
+      tabsEl.innerHTML = this.sheetData.tabs.map(t => `
+        <button onclick="App.sheetTab='${t.name.replace(/'/g, "\\'")}'; App.renderSheetTab()" class="py-2.5 border-b-2 whitespace-nowrap ${t.name === this.sheetTab ? 'border-teal-600 text-teal-800 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}">
+          ${this._escapeHtml(t.name)} <span class="text-[10px] text-slate-400">${t.rows.length}</span>
+        </button>`).join('');
+    }
+    const tab = this.sheetData.tabs.find(t => t.name === this.sheetTab);
+    const box = document.getElementById('sheet-table');
+    if (!tab || !box) return;
+    const needle = (document.getElementById('sheet-search')?.value || '').trim().toLowerCase();
+    const rows = needle ? tab.rows.filter(r => tab.columns.some(c => String(r[c] ?? '').toLowerCase().includes(needle))) : tab.rows;
+    const wide = new Set(['Full conversation timeline', 'Current status', 'Next step (owner: action)', 'Next step', 'What happened / agenda', 'Their contacts', 'Decision / input needed']);
+    const table = (columns, list) => `
+      <table class="text-[11px] border-collapse">
+        <thead class="sticky top-0 z-10"><tr>${columns.map(c => `<th class="bg-teal-700 text-white font-semibold text-left px-2 py-1.5 border border-teal-800 whitespace-nowrap">${this._escapeHtml(c)}</th>`).join('')}</tr></thead>
+        <tbody>${list.map(r => `
+          <tr class="bg-white hover:bg-amber-50 ${r._deal_id ? 'cursor-pointer' : ''}" ${r._deal_id ? `onclick="App.openRecordDetail('${r._deal_id}')"` : ''}>
+            ${columns.map(c => `<td class="align-top px-2 py-1.5 border border-slate-200 ${wide.has(c) ? 'min-w-[260px] max-w-[420px]' : 'max-w-[220px]'} text-slate-700"><div class="max-h-28 overflow-y-auto whitespace-pre-line">${this._escapeHtml(String(r[c] ?? ''))}</div></td>`).join('')}
+          </tr>`).join('') || `<tr><td colspan="${columns.length}" class="p-6 text-center text-slate-400 border border-slate-200">No rows</td></tr>`}
+        </tbody>
+      </table>`;
+    let html = table(tab.columns, rows);
+    if (tab.extra) {
+      html += `<div class="mt-6 mb-2 px-1 text-xs font-bold text-slate-800">${this._escapeHtml(tab.extra.title)}</div>` + table(tab.extra.columns, tab.extra.rows);
+    }
+    box.innerHTML = `<div class="p-4">${html}</div>`;
+  },
+
+  downloadSheet() {
+    window.open(API.getSheetDownloadUrl(this.sheetLayout), '_blank');
+  },
+
+  // ---------------- Settings (admins) ----------------
+  settingsTab: 'pipelines',
+  settingsListKind: 'contribution_type',
+
+  async renderSettings(tab) {
+    if (tab) this.settingsTab = tab;
+    const tabs = [['pipelines', 'Pipelines & stages'], ['lists', 'Dropdown lists'], ['programmes', 'Programmes'], ['team', 'Team'], ['import', 'Sheet import & defaults']];
+    const tabsEl = document.getElementById('settings-tabs');
+    if (tabsEl) tabsEl.innerHTML = tabs.map(([k, l]) => `<button onclick="App.renderSettings('${k}')" class="py-2.5 border-b-2 ${k === this.settingsTab ? 'border-teal-600 text-teal-800 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}">${l}</button>`).join('');
+    const body = document.getElementById('settings-body');
+    if (!body) return;
+    if (this.currentUser.role !== 'Admin') {
+      body.innerHTML = '<div class="text-xs text-slate-500">Only admins can change settings.</div>';
+      return;
+    }
+    body.innerHTML = '<div class="text-xs text-slate-400">Loading…</div>';
+    try {
+      if (this.settingsTab === 'pipelines') body.innerHTML = this.settingsPipelinesHtml();
+      if (this.settingsTab === 'lists') await this.renderSettingsLists(body);
+      if (this.settingsTab === 'programmes') await this.renderSettingsProgrammes(body);
+      if (this.settingsTab === 'team') body.innerHTML = this.settingsTeamHtml();
+      if (this.settingsTab === 'import') await this.renderSettingsImport(body);
+    } catch (e) {
+      body.innerHTML = `<div class="text-xs text-rose-600">${this._escapeHtml(e.message)}</div>`;
+    }
+  },
+
+  async settingsSave(promise, okMsg = 'Saved') {
+    try {
+      await promise;
+      this.meta = null;          // re-read lists from the server
+      await this.refreshData();
+      this.showToast(okMsg);
+      this.renderSettings();
+    } catch (e) {
+      this.showToast(e.message, null, true);
+    }
+  },
+
+  settingsPipelinesHtml() {
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const groups = (this.meta && this.meta.master_groups) || [];
+    const pool = this.allDeals || [];
+    const typeLabel = { open: 'Active', won: 'Onboarded / contributing', parked: 'Not now', lost: 'Closed' };
+    return `
+      <div class="space-y-5 max-w-5xl">
+        ${this.pipelines.map(p => {
+          const stages = this.stages.filter(st => st.pipeline_id === p.id).sort((a, b) => a.stage_order - b.stage_order);
+          const n = pool.filter(d => d.pipeline_id === p.id).length;
+          return `
+          <div class="bg-white border border-slate-200 rounded-xl p-4 text-xs">
+            <div class="flex flex-wrap items-end gap-2 mb-3">
+              <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Pipeline name</span>
+                <input value="${esc(p.name)}" onchange="App.settingsSave(API.updatePipeline('${p.id}', {name: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5 w-64 font-semibold" /></label>
+              <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">One record is a…</span>
+                <input value="${esc(p.record_label || '')}" onchange="App.settingsSave(API.updatePipeline('${p.id}', {record_label: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5 w-36" /></label>
+              <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Colour</span>
+                <input type="color" value="${esc(p.color || '#0f766e')}" onchange="App.settingsSave(API.updatePipeline('${p.id}', {color: this.value}))" class="h-8 w-12 border border-slate-200 rounded" /></label>
+              <label class="flex flex-col gap-1 flex-1 min-w-[200px]"><span class="text-[10px] font-bold text-slate-500 uppercase">Description</span>
+                <input value="${esc(p.description || '')}" onchange="App.settingsSave(API.updatePipeline('${p.id}', {description: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5" /></label>
+              <span class="text-slate-500 pb-2">${n} record${n === 1 ? '' : 's'}</span>
+              ${n === 0 ? `<button onclick="if(confirm('Delete this pipeline and its stages?')) App.settingsSave(API.deletePipeline('${p.id}'), 'Pipeline deleted')" class="pb-2 text-rose-600 hover:underline">Delete pipeline</button>` : ''}
+            </div>
+            <table class="w-full">
+              <thead class="text-[10px] uppercase tracking-wider text-slate-400 text-left"><tr><th class="py-1">#</th><th>Stage</th><th>Type</th><th>"All pipelines" column</th><th>Moves here automatically when</th><th class="text-right">Records</th><th></th></tr></thead>
+              <tbody class="divide-y divide-slate-100">
+                ${stages.map(st => {
+                  const c = pool.filter(d => d.stage_id === st.id).length;
+                  const g = groups.find(x => x.group === st.master_group);
+                  return `<tr>
+                    <td class="py-1.5 text-slate-400">${st.stage_order}</td>
+                    <td class="font-semibold text-slate-800"><span class="inline-block w-2 h-2 rounded-full mr-1.5" style="background:${st.color}"></span>${esc(st.name)}</td>
+                    <td>${typeLabel[st.stage_type] || st.stage_type}</td>
+                    <td>${g ? esc(g.name) : '—'}</td>
+                    <td>${st.milestone === 'first_contribution' ? '1st contribution' : st.milestone === 'repeat_contribution' ? '2nd+ contribution' : st.milestone === 'meeting_held' ? 'Meeting held' : '—'}</td>
+                    <td class="text-right">${c}</td>
+                    <td class="text-right whitespace-nowrap"><button onclick="App.openEditStageModal('${st.id}')" class="text-teal-700 hover:underline">Edit</button>
+                      ${c === 0 ? `<button onclick="App.deleteStage('${st.id}')" class="ml-2 text-rose-600 hover:underline">Delete</button>` : ''}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+            <button onclick="App.openAddStageModal('${p.id}')" class="mt-2 text-teal-700 font-semibold hover:underline">+ Add stage</button>
+          </div>`;
+        }).join('')}
+        <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-4 text-xs flex flex-wrap items-end gap-2">
+          <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">New pipeline</span><input id="new-pipe-name" placeholder="e.g. Volunteering programmes" class="border border-slate-200 rounded-lg px-2 py-1.5 w-64" /></label>
+          <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">One record is a…</span><input id="new-pipe-label" value="Partnership" class="border border-slate-200 rounded-lg px-2 py-1.5 w-36" /></label>
+          <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Start with stages from</span>
+            <select id="new-pipe-copy" class="border border-slate-200 rounded-lg px-2 py-1.5"><option value="">Basic set</option>${this.pipelines.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+          <button onclick="App.settingsSave(API.createPipeline({name: document.getElementById('new-pipe-name').value, record_label: document.getElementById('new-pipe-label').value, copy_stages_from: document.getElementById('new-pipe-copy').value || null}), 'Pipeline created')" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg font-semibold">Create pipeline</button>
+        </div>
+      </div>`;
+  },
+
+  async renderSettingsLists(body) {
+    const data = await API.getLookups(true);
+    this._lookupKinds = data.kinds;
+    const kind = this.settingsListKind;
+    const items = data.items.filter(i => i.kind === kind);
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const metaField = (i, key, type = 'text', opts = null) => {
+      const val = (i.meta || {})[key];
+      const handler = (expr) => `App.settingsSave(API.updateLookup('${i.id}', {meta: {${key}: ${expr}}}))`;
+      if (type === 'bool') return `<input type="checkbox" ${val ? 'checked' : ''} onchange="${handler('this.checked')}" />`;
+      if (opts) return `<select onchange="${handler('this.value')}" class="border border-slate-200 rounded px-1 py-1">${opts.map(([v, l]) => `<option value="${v}" ${String(val ?? '') === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+      if (type === 'list') return `<input value="${esc((val || []).join(', '))}" onchange="${handler("this.value.split(',').map(x => x.trim()).filter(Boolean)")}" class="border border-slate-200 rounded px-1.5 py-1 w-56" />`;
+      if (type === 'number') return `<input type="number" value="${esc(val)}" onchange="${handler('parseInt(this.value, 10)')}" class="border border-slate-200 rounded px-1.5 py-1 w-16" />`;
+      return `<input value="${esc(val)}" onchange="${handler('this.value')}" class="border border-slate-200 rounded px-1.5 py-1 ${key === 'keywords' ? 'w-72 font-mono text-[10px]' : 'w-28'}" />`;
+    };
+    const pipeOpts = this.pipelines.map(p => [p.id, p.name]);
+    const extraCols = {
+      contribution_type: [['Short label', i => metaField(i, 'short')], ['Unit', i => metaField(i, 'unit', 'text', [['', '—'], ['devices', 'devices'], ['INR', '₹ amount'], ['hours', 'hours'], ['items', 'items']])], ['Counts as funds', i => metaField(i, 'is_fund', 'bool')], ['Words that mean it in the sheet (pattern)', i => metaField(i, 'keywords')]],
+      track: [['Goes to pipeline', i => metaField(i, 'pipeline_id', 'text', pipeOpts)]],
+      org_category: [['Sheet "Category" values', i => metaField(i, 'sheet_values', 'list')], ['Words in brackets after a name', i => metaField(i, 'name_hints', 'list')], ['Goes to pipeline', i => metaField(i, 'pipeline_id', 'text', [['', 'Decided by track'], ...pipeOpts])]],
+      priority: [['Task priority', i => metaField(i, 'task_priority', 'text', [['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low']])]],
+      master_group: [['Column #', i => metaField(i, 'group', 'number')]],
+    }[kind] || [];
+    const hasColor = ['contribution_type', 'temperature', 'priority', 'org_category', 'master_group'].includes(kind);
+    body.innerHTML = `
+      <div class="flex gap-5 text-xs">
+        <div class="w-56 shrink-0 space-y-0.5">
+          ${Object.entries(data.kinds).map(([k, l]) => `<button onclick="App.settingsListKind='${k}'; App.renderSettings('lists')" class="w-full text-left px-3 py-2 rounded-lg ${k === kind ? 'bg-teal-50 text-teal-800 font-semibold' : 'text-slate-600 hover:bg-slate-100'}">${esc(l)} <span class="text-slate-400">${data.items.filter(i => i.kind === k && i.is_active).length}</span></button>`).join('')}
+        </div>
+        <div class="flex-1 bg-white border border-slate-200 rounded-xl p-4 overflow-x-auto">
+          <table class="w-full">
+            <thead class="text-[10px] uppercase tracking-wider text-slate-400 text-left"><tr><th class="py-1">Value</th>${hasColor ? '<th>Colour</th>' : ''}<th>Order</th>${extraCols.map(c => `<th>${c[0]}</th>`).join('')}<th>Shown</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+              ${items.map(i => `<tr class="${i.is_active ? '' : 'opacity-50'}">
+                <td class="py-1.5"><input value="${esc(i.value)}" onchange="App.settingsSave(API.updateLookup('${i.id}', {value: this.value}), 'Renamed everywhere')" class="border border-slate-200 rounded px-1.5 py-1 w-56 font-semibold" /></td>
+                ${hasColor ? `<td><input type="color" value="${esc(i.color || '#64748b')}" onchange="App.settingsSave(API.updateLookup('${i.id}', {color: this.value}))" class="h-7 w-10 border border-slate-200 rounded" /></td>` : ''}
+                <td><input type="number" value="${i.sort_order || 0}" onchange="App.settingsSave(API.updateLookup('${i.id}', {sort_order: parseInt(this.value, 10)}))" class="border border-slate-200 rounded px-1 py-1 w-14" /></td>
+                ${extraCols.map(c => `<td>${c[1](i)}</td>`).join('')}
+                <td><input type="checkbox" ${i.is_active ? 'checked' : ''} onchange="App.settingsSave(API.updateLookup('${i.id}', {is_active: this.checked}))" /></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+          <div class="mt-3 flex items-center gap-2">
+            <input id="new-lookup-value" placeholder="Add a value…" class="border border-slate-200 rounded-lg px-2 py-1.5 w-64" />
+            <button onclick="App.settingsSave(API.createLookup({kind: '${kind}', value: document.getElementById('new-lookup-value').value}), 'Added')" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg font-semibold">Add</button>
+            <span class="text-[11px] text-slate-400">Renaming a value updates every record that uses it. Unticking "Shown" hides it from dropdowns but keeps history.</span>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  async renderSettingsProgrammes(body) {
+    const progs = await API.getProducts();
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    body.innerHTML = `
+      <div class="max-w-4xl bg-white border border-slate-200 rounded-xl p-4 text-xs">
+        <table class="w-full">
+          <thead class="text-[10px] uppercase tracking-wider text-slate-400 text-left"><tr><th class="py-1">Programme</th><th>Description</th><th>Other words for it (comma separated)</th><th class="text-right">Records</th><th>Shown</th></tr></thead>
+          <tbody class="divide-y divide-slate-100">
+            ${progs.map(p => `<tr class="${p.is_active ? '' : 'opacity-50'}">
+              <td class="py-1.5"><input value="${esc(p.name)}" onchange="App.settingsSave(API.updateProgramme('${p.id}', {name: this.value}), 'Renamed everywhere')" class="border border-slate-200 rounded px-1.5 py-1 w-44 font-semibold" /></td>
+              <td><input value="${esc(p.description)}" onchange="App.settingsSave(API.updateProgramme('${p.id}', {description: this.value}))" class="border border-slate-200 rounded px-1.5 py-1 w-64" /></td>
+              <td><input value="${esc(p.keywords)}" onchange="App.settingsSave(API.updateProgramme('${p.id}', {keywords: this.value}))" class="border border-slate-200 rounded px-1.5 py-1 w-56" /></td>
+              <td class="text-right">${p.partnerships || 0}</td>
+              <td><input type="checkbox" ${p.is_active ? 'checked' : ''} onchange="App.settingsSave(API.updateProgramme('${p.id}', {is_active: this.checked}))" /></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        <div class="mt-3 flex gap-2">
+          <input id="new-prog-name" placeholder="Programme name" class="border border-slate-200 rounded-lg px-2 py-1.5 w-56" />
+          <input id="new-prog-desc" placeholder="Short description" class="border border-slate-200 rounded-lg px-2 py-1.5 w-72" />
+          <button onclick="App.settingsSave(API.createProduct({name: document.getElementById('new-prog-name').value, description: document.getElementById('new-prog-desc').value}), 'Programme added')" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg font-semibold">Add</button>
+        </div>
+      </div>`;
+  },
+
+  settingsTeamHtml() {
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const pool = this.allDeals || [];
+    return `
+      <div class="max-w-5xl bg-white border border-slate-200 rounded-xl p-4 text-xs">
+        <table class="w-full">
+          <thead class="text-[10px] uppercase tracking-wider text-slate-400 text-left"><tr><th class="py-1">Name</th><th>Email</th><th>Role</th><th>Names used in sheets (comma separated)</th><th class="text-right">Records</th><th>Access</th></tr></thead>
+          <tbody class="divide-y divide-slate-100">
+            ${this.users.map(u => {
+              const active = !(u.is_active === false || u.is_active === 0);
+              return `<tr class="${active ? '' : 'opacity-50'}">
+                <td class="py-1.5"><input value="${esc(u.name)}" onchange="App.settingsSave(API.updateUser('${u.id}', {name: this.value}))" class="border border-slate-200 rounded px-1.5 py-1 w-40 font-semibold" /></td>
+                <td class="text-slate-500">${esc(u.email)}</td>
+                <td><select onchange="App.settingsSave(API.updateUser('${u.id}', {role: this.value}))" class="border border-slate-200 rounded px-1 py-1">${['Admin', 'Member'].map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+                <td><input value="${esc(u.aliases)}" placeholder="e.g. Aritro" onchange="App.settingsSave(API.updateUser('${u.id}', {aliases: this.value}))" class="border border-slate-200 rounded px-1.5 py-1 w-52" /></td>
+                <td class="text-right">${pool.filter(d => d.owner_id === u.id).length}</td>
+                <td><label class="inline-flex items-center gap-1"><input type="checkbox" ${active ? 'checked' : ''} onchange="App.settingsSave(API.updateUser('${u.id}', {is_active: this.checked}))" /> ${active ? 'Active' : 'Off'}</label></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+        <div class="mt-3 flex gap-2 items-center">
+          <input id="new-user-name" placeholder="Name" class="border border-slate-200 rounded-lg px-2 py-1.5 w-40" />
+          <input id="new-user-email" placeholder="Work email" class="border border-slate-200 rounded-lg px-2 py-1.5 w-56" />
+          <select id="new-user-role" class="border border-slate-200 rounded-lg px-2 py-1.5"><option>Member</option><option>Admin</option></select>
+          <button onclick="App.settingsSave(API.createUser({name: document.getElementById('new-user-name').value, email: document.getElementById('new-user-email').value, role: document.getElementById('new-user-role').value}), 'Team member added')" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg font-semibold">Add member</button>
+          <span class="text-[11px] text-slate-400">They sign in with Google. Members see only their own records.</span>
+        </div>
+      </div>`;
+  },
+
+  async renderSettingsImport(body) {
+    const st = await API.getAppSettings();
+    const esc = v => this._escapeHtml(v == null ? '' : String(v));
+    const rules = st.import_rules || {};
+    body.innerHTML = `
+      <div class="max-w-4xl space-y-4 text-xs">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div class="font-bold text-slate-800">Defaults</div>
+          <div class="flex flex-wrap gap-4">
+            <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Default pipeline</span>
+              <select onchange="App.settingsSave(API.updateAppSettings({default_pipeline_id: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5">${this.pipelines.map(p => `<option value="${p.id}" ${p.id === st.default_pipeline_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+            <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Next step due after (days)</span>
+              <input type="number" value="${esc(st.follow_up_days)}" onchange="App.settingsSave(API.updateAppSettings({follow_up_days: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5 w-24" /></label>
+            <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">"Gone quiet" after (days)</span>
+              <input type="number" value="${esc(st.quiet_after_days)}" onchange="App.settingsSave(API.updateAppSettings({quiet_after_days: this.value}))" class="border border-slate-200 rounded-lg px-2 py-1.5 w-24" /></label>
+          </div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between"><div class="font-bold text-slate-800">Outreach sheet</div>
+            <div class="flex gap-2"><button onclick="App.runCoverageCheck()" class="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50">Run data check</button>
+            <button onclick="App.openSheetImportModal()" class="px-3 py-1.5 bg-teal-700 text-white rounded-lg font-semibold">Import now…</button></div></div>
+          <div id="coverage-result"></div>
+          <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Google Sheet id (only used for "Import from Google Sheet")</span>
+            <input value="${esc(st.outreach_sheet_id)}" onchange="App.settingsSave(API.updateAppSettings({outreach_sheet_id: this.value.trim()}))" class="border border-slate-200 rounded-lg px-2 py-1.5 font-mono" /></label>
+          <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">Tab ids (tab name → gid, as JSON)</span>
+            <textarea rows="4" onchange="try { App.settingsSave(API.updateAppSettings({sheet_tab_gids: JSON.parse(this.value)})) } catch (e) { App.showToast('Not valid JSON', null, true) }" class="border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-[11px]">${esc(JSON.stringify(st.sheet_tab_gids || {}, null, 2))}</textarea></label>
+          <details class="pt-1"><summary class="cursor-pointer font-semibold text-slate-600">How the import reads the sheet (advanced)</summary>
+            <div class="mt-2 grid grid-cols-1 gap-2">
+              ${[['proposal_pattern', 'Words meaning a proposal was shared'], ['held_pattern', 'Words meaning a meeting was held'], ['closed_pattern', 'Words meaning it is closed'], ['handover_pattern', 'Pattern for a device handover count']].map(([k, l]) => `
+                <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">${l}</span>
+                  <input value="${esc(rules[k])}" onchange="App.settingsSave(API.updateAppSettings({import_rules: Object.assign({}, App._importRules, {${k}: this.value})}))" class="border border-slate-200 rounded-lg px-2 py-1.5 font-mono text-[11px]" /></label>`).join('')}
+              ${[['existing_partner_values', 'Sheet stage values meaning an existing partner'], ['declined_values', 'Sheet stage values meaning declined'], ['parked_values', 'Sheet stage values meaning not now']].map(([k, l]) => `
+                <label class="flex flex-col gap-1"><span class="text-[10px] font-bold text-slate-500 uppercase">${l} (comma separated)</span>
+                  <input value="${esc((rules[k] || []).join(', '))}" onchange="App.settingsSave(API.updateAppSettings({import_rules: Object.assign({}, App._importRules, {${k}: this.value.split(',').map(x => x.trim()).filter(Boolean)})}))" class="border border-slate-200 rounded-lg px-2 py-1.5" /></label>`).join('')}
+            </div>
+          </details>
+        </div>
+      </div>`;
+    this._importRules = rules;
+  },
+
+  async runCoverageCheck() {
+    const box = document.getElementById('coverage-result');
+    if (!box) return;
+    box.innerHTML = '<div class="text-[11px] text-slate-400">Checking every imported cell…</div>';
+    try {
+      const r = await API.getImportCoverage();
+      const pct = r.cells_checked ? (100 * r.cells_stored / r.cells_checked).toFixed(1) : '0';
+      const bad = r.fields.filter(f => f.missing);
+      box.innerHTML = `
+        <div class="p-3 rounded-lg border ${bad.length ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'} text-[11px]">
+          <div class="font-bold text-slate-800">${r.cells_stored.toLocaleString('en-IN')} of ${r.cells_checked.toLocaleString('en-IN')} sheet cells are stored in CRM fields (${pct}%)</div>
+          <div class="text-slate-600 mt-0.5">${this._escapeHtml(r.note)}</div>
+          ${bad.length ? `<table class="mt-2 w-full"><tbody>${bad.map(f => `<tr class="align-top"><td class="py-1 pr-3 font-semibold whitespace-nowrap">${this._escapeHtml(f.field)}</td><td class="py-1 pr-3">${f.missing} of ${f.cells}</td>
+            <td class="py-1">${f.examples.map(e => `<button onclick="App.openRecordDetail('${e.deal_id}')" class="mr-2 text-teal-700 hover:underline">${this._escapeHtml(e.company)}: ${this._escapeHtml(e.value)}</button>`).join('')}</td></tr>`).join('')}</tbody></table>` : ''}
+        </div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="text-[11px] text-rose-600">${this._escapeHtml(e.message)}</div>`;
     }
   },
 
@@ -2463,7 +3434,24 @@ const App = {
   },
 
   // Outreach Modal
+  // Opened from a partnership (deal id) or a contact (contact id). The log is saved against that record.
   openOutreachModal(contactOrDealId) {
+    const deal = (this.allDeals || []).find(d => d.id === contactOrDealId) || (this.deals || []).find(d => d.id === contactOrDealId);
+    const contact = deal ? null : (this.contacts || []).find(c => c.id === contactOrDealId);
+    this.outreachTarget = { deal_id: deal ? deal.id : null, contact_id: deal ? (deal.contact_id || null) : (contact ? contact.id : null) };
+    const name = deal ? (this.getCompany(deal.company_id).name || deal.title)
+      : contact ? `${this.formatContactName(contact)}${contact.company_id ? ' · ' + (this.getCompany(contact.company_id).name || '') : ''}` : '';
+    const t = document.getElementById('outreach-target');
+    if (t) t.textContent = name ? `For: ${name}` : 'Not linked to a record';
+    const today = new Date();
+    document.getElementById('outreach-date').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    document.getElementById('outreach-note').value = '';
+    document.getElementById('outreach-sama-side').value = this.currentUser ? this.currentUser.name : '';
+    const primary = deal && deal.contact_id ? this.getContact(deal.contact_id) : contact;
+    document.getElementById('outreach-their-side').value = primary && primary.first_name && primary.first_name !== 'Lead' ? this.formatContactName(primary) : '';
+    document.getElementById('outreach-direction').value = 'Sent';
+    document.getElementById('outreach-autocadence').checked = true;
+    this.setOutreachChannel(this.outreachSelectedChannel || 'Email');
     document.getElementById('modal-outreach').classList.remove('hidden');
   },
   closeOutreachModal() {
@@ -2472,32 +3460,63 @@ const App = {
   setOutreachChannel(ch) {
     this.outreachSelectedChannel = ch;
     document.querySelectorAll('.channel-btn').forEach(btn => {
-      if (btn.dataset.ch === ch) {
-        btn.className = 'channel-btn py-2 rounded-lg border font-semibold text-center bg-teal-600 text-white';
-      } else {
-        btn.className = 'channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50';
-      }
+      btn.className = btn.dataset.ch === ch
+        ? 'channel-btn py-2 rounded-lg border font-semibold text-center bg-teal-600 text-white'
+        : 'channel-btn py-2 rounded-lg border font-semibold text-center hover:bg-slate-50';
     });
+    const isMeeting = ch === 'Meeting';
+    document.getElementById('outreach-meeting-fields')?.classList.toggle('hidden', !isMeeting);
+    document.getElementById('outreach-meeting-fields')?.classList.toggle('grid', isMeeting);
+    document.getElementById('outreach-direction-wrap')?.classList.toggle('hidden', isMeeting);
+    this.syncOutreachOutcome(true);
+  },
+
+  // Status choices follow the channel; a meeting dated in the future is "Planned", otherwise "Held"
+  syncOutreachOutcome(resetOptions = false) {
+    const sel = document.getElementById('outreach-outcome');
+    if (!sel) return;
+    const isMeeting = this.outreachSelectedChannel === 'Meeting';
+    const opts = isMeeting ? ['Held', 'Planned', 'Cancelled', 'Deadline'] : ['Replied', 'Interested', 'Meeting booked', 'No response'];
+    if (resetOptions || ![...sel.options].some(o => o.value === sel.value) || sel.dataset.kind !== (isMeeting ? 'm' : 'o')) {
+      sel.innerHTML = opts.map(o => `<option>${o}</option>`).join('');
+      sel.dataset.kind = isMeeting ? 'm' : 'o';
+    }
+    const dateVal = document.getElementById('outreach-date')?.value || '';
+    const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if (isMeeting && (sel.value === 'Held' || sel.value === 'Planned')) sel.value = dateVal > todayIso ? 'Planned' : 'Held';
+    const lbl = document.getElementById('outreach-autocadence-label');
+    if (lbl) lbl.textContent = isMeeting && dateVal > todayIso ? 'Create a follow-up task for the day after the meeting' : 'Create a follow-up task in 3 days';
   },
   async saveOutreach() {
     const channel = this.outreachSelectedChannel || 'Email';
     const outcome = document.getElementById('outreach-outcome').value;
-    const note = document.getElementById('outreach-note').value || `Outreach via ${channel}`;
-    const autoCadence = document.getElementById('outreach-autocadence').checked;
-
-    await API.logTouchpoint({
-      channel,
-      direction: document.getElementById('outreach-direction').value,
-      outcome,
-      note,
-      user_id: this.currentUser.id,
-      contact_id: this.contacts[0]?.id,
-      auto_followup: autoCadence
-    });
-
-    this.closeOutreachModal();
-    await this.refreshData();
-    this.showToast(`Outreach logged via ${channel}!`);
+    const note = (document.getElementById('outreach-note').value || '').trim() || `${channel} (${outcome})`;
+    const target = this.outreachTarget || {};
+    const btn = document.getElementById('outreach-save-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await API.logTouchpoint({
+        channel,
+        direction: channel === 'Meeting' ? 'Sent' : document.getElementById('outreach-direction').value,
+        outcome,
+        note,
+        deal_id: target.deal_id || null,
+        contact_id: target.contact_id || null,
+        occurred_at: document.getElementById('outreach-date').value || null,
+        sama_side: channel === 'Meeting' ? document.getElementById('outreach-sama-side').value : null,
+        their_side: channel === 'Meeting' ? document.getElementById('outreach-their-side').value : null,
+        auto_followup: document.getElementById('outreach-autocadence').checked
+      });
+      this.closeOutreachModal();
+      await this.refreshData();
+      if (target.deal_id && this.activeRecordId === target.deal_id) this.openRecordDetail(target.deal_id);
+      this.showToast(`${channel} logged${channel === 'Meeting' ? ` (${outcome})` : ''}.`
+        + (res && res.stage_moved ? ` Stage moved to "${res.stage_moved.to}".` : ''));
+    } catch (e) {
+      this.showToast(e.message || 'Could not save', null, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   },
 
   // Quick Creates
@@ -2595,9 +3614,19 @@ const App = {
     if (customCtInput) customCtInput.value = '';
 
     document.getElementById('add-deal-title').value = '';
-    document.getElementById('add-deal-closing').value = '2026-12-15';
-    const dtEl = document.getElementById('add-deal-donation-type');
-    if (dtEl) dtEl.value = 'CSR Funds';
+    const inAWeek = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    document.getElementById('add-deal-closing').value = inAWeek;
+    const meta = this.meta || this.defaultMeta();
+    this.addDealTypes = [];
+    this.renderAddDealTypeChips();
+    const tempSel = document.getElementById('add-deal-temperature');
+    if (tempSel) tempSel.innerHTML = '<option value="">—</option>' + (meta.temperatures || []).map(t => `<option>${t}</option>`).join('');
+    const progSel = document.getElementById('add-deal-program-area');
+    if (progSel) progSel.innerHTML = '<option value="">—</option>' + (meta.programmes || []).map(p => `<option>${this._escapeHtml(p)}</option>`).join('');
+    const prSel = document.getElementById('add-deal-priority');
+    if (prSel) prSel.innerHTML = '<option value="">Not set</option>' + (meta.priorities || []).map(p => `<option>${p}</option>`).join('');
+    const nsEl = document.getElementById('add-deal-next-step');
+    if (nsEl) nsEl.value = '';
     const amtEl = document.getElementById('add-deal-amount');
     if (amtEl) amtEl.value = '';
     const notesEl = document.getElementById('add-deal-conversation-notes');
@@ -2633,7 +3662,7 @@ const App = {
 
     // Pipeline & Stage
     let currentPipe = this.activePipelineId;
-    if (!currentPipe || currentPipe === 'master') currentPipe = 'corporate';
+    if (!currentPipe || currentPipe === 'master') currentPipe = (this.pipelines[0] || {}).id;
     const pipeInput = document.getElementById('add-deal-pipeline');
     if (pipeInput) pipeInput.value = currentPipe;
     this.updateAddDealStages(currentPipe, preselectedStageId);
@@ -2649,78 +3678,79 @@ const App = {
   updateAddDealStages(pipelineId, preselectedStageId) {
     const stageSelect = document.getElementById('add-deal-stage');
     if (!stageSelect) return;
-    const stages = this.stages.filter(s => s.pipeline_id === pipelineId && s.stage_type !== 'lost');
-    stageSelect.innerHTML = stages.map(s => `
-      <option value="${s.id}" ${s.id === preselectedStageId ? 'selected' : ''}>${s.name} (${s.probability}%)</option>
-    `).join('');
+    // New records start in an active stage; contribution stages are reached by recording a contribution
+    const stages = this.stages.filter(s => s.pipeline_id === pipelineId && (s.stage_type === 'open' || (s.stage_type === 'won' && !s.milestone)))
+      .sort((a, b) => a.stage_order - b.stage_order);
+    const fallback = stages.find(s => s.master_group === 3) || stages[0];
+    const chosen = stages.some(s => s.id === preselectedStageId) ? preselectedStageId : (fallback ? fallback.id : '');
+    stageSelect.innerHTML = stages.map(s => `<option value="${s.id}" ${s.id === chosen ? 'selected' : ''}>${this._escapeHtml(s.name)}</option>`).join('');
+  },
+
+  renderAddDealTypeChips() {
+    const box = document.getElementById('add-deal-contribution-types');
+    if (!box) return;
+    const meta = this.meta || this.defaultMeta();
+    const sel = this.addDealTypes || [];
+    box.innerHTML = meta.contribution_types.map(t => `
+      <button type="button" onclick="App.toggleAddDealType('${t.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${sel.includes(t) ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-400'}">${this._escapeHtml(t)}</button>`).join('');
+  },
+
+  toggleAddDealType(t) {
+    this.addDealTypes = this.addDealTypes || [];
+    const i = this.addDealTypes.indexOf(t);
+    if (i >= 0) this.addDealTypes.splice(i, 1); else this.addDealTypes.push(t);
+    this.renderAddDealTypeChips();
   },
 
   async submitAddDeal() {
     const title = document.getElementById('add-deal-title').value.trim();
-    if (!title) {
-      this.showToast('Please enter an initiative title', null, true);
-      return;
-    }
+    if (!title) return this.showToast('Please enter a name', null, true);
 
     let companyId = null;
     if (this.isNewOrgMode) {
       const customName = document.getElementById('add-deal-company-custom')?.value.trim();
-      if (!customName) {
-        this.showToast('Please enter the partner organization name', null, true);
-        return;
-      }
+      if (!customName) return this.showToast('Please enter the organisation name', null, true);
       companyId = customName;
     } else {
       companyId = document.getElementById('add-deal-company')?.value || null;
     }
+    if (!companyId) return this.showToast('Please pick or add the organisation', null, true);
 
     let contactId = null;
     if (this.isNewContactMode) {
-      const customContactName = document.getElementById('add-deal-contact-custom')?.value.trim();
-      if (customContactName) {
-        contactId = customContactName;
-      }
+      contactId = document.getElementById('add-deal-contact-custom')?.value.trim() || null;
     } else {
       contactId = document.getElementById('add-deal-contact')?.value || null;
     }
 
-    const pipelineId = document.getElementById('add-deal-pipeline')?.value || 'corporate';
-    const stageId = document.getElementById('add-deal-stage')?.value;
-    const programArea = document.getElementById('add-deal-program-area')?.value || 'General Outreach';
-    const closingDate = document.getElementById('add-deal-closing')?.value || '2026-12-15';
-    const ownerId = (this.currentUser && this.currentUser.role === 'Member') 
-      ? this.currentUser.id 
-      : (document.getElementById('add-deal-owner')?.value || this.currentUser?.id || 'u_admin');
-    const source = document.getElementById('add-deal-source')?.value || 'Outreach';
-
-    const donationType = document.getElementById('add-deal-donation-type')?.value || 'CSR Funds';
-    const amountVal = parseFloat(document.getElementById('add-deal-amount')?.value) || 0;
-    const conversationNotes = document.getElementById('add-deal-conversation-notes')?.value?.trim() || null;
-
-    const stageObj = this.getStage(stageId);
-
+    const programme = document.getElementById('add-deal-program-area')?.value || '';
+    const payload = {
+      title,
+      company_id: companyId,
+      contact_id: contactId,
+      pipeline_id: document.getElementById('add-deal-pipeline')?.value || (this.pipelines[0] || {}).id,
+      stage_id: document.getElementById('add-deal-stage')?.value,
+      amount: parseFloat(document.getElementById('add-deal-amount')?.value) || 0,
+      currency: '₹',
+      contribution_types: this.addDealTypes || [],
+      programmes: programme ? [programme] : [],
+      priority: document.getElementById('add-deal-priority')?.value || null,
+      temperature: document.getElementById('add-deal-temperature')?.value || null,
+      next_step: document.getElementById('add-deal-next-step')?.value.trim() || null,
+      next_step_due: document.getElementById('add-deal-closing')?.value || null,
+      conversation_notes: document.getElementById('add-deal-conversation-notes')?.value?.trim() || null,
+      owner_id: (this.currentUser && this.currentUser.role === 'Member') ? this.currentUser.id : (document.getElementById('add-deal-owner')?.value || this.currentUser?.id),
+      source: document.getElementById('add-deal-source')?.value || 'Outreach',
+      tags: []
+    };
     try {
-      await API.createDeal({
-        title,
-        company_id: companyId,
-        contact_id: contactId,
-        pipeline_id: pipelineId,
-        stage_id: stageId,
-        amount: amountVal,
-        currency: '₹',
-        donation_type: donationType,
-        conversation_notes: conversationNotes,
-        probability: stageObj.probability || 10,
-        closing_date: closingDate,
-        owner_id: ownerId,
-        source,
-        tags: [programArea]
-      });
+      const res = await API.createDeal(payload);
       this.closeAddDealModal();
       await this.refreshData();
-      this.showToast(`Created initiative "${title}"`);
+      this.showToast(`Created "${title}"`);
+      if (res && res.id) this.openRecordDetail(res.id);
     } catch (e) {
-      this.showToast(`Failed to create initiative: ${e.message}`, null, true);
+      this.showToast(`Could not create: ${e.message}`, null, true);
     }
   },
 
@@ -2871,7 +3901,9 @@ const App = {
     document.getElementById('modal-stage-subtitle').textContent = 'Define a new step or column in the outreach pipeline';
     document.getElementById('stage-modal-id').value = '';
     document.getElementById('stage-modal-name').value = '';
-    document.getElementById('stage-modal-pipeline').value = preselectedPipelineId || (this.activePipelineId === 'master' ? 'corporate' : this.activePipelineId);
+    document.getElementById('stage-modal-pipeline').value = preselectedPipelineId || (this.activePipelineId === 'master' ? (this.pipelines[0] || {}).id : this.activePipelineId);
+    document.getElementById('stage-modal-group').value = '3';
+    document.getElementById('stage-modal-milestone').value = '';
     document.getElementById('stage-modal-pipeline').disabled = false;
     document.getElementById('stage-modal-color').value = '#0ea5e9';
     document.getElementById('stage-modal-color-preview').textContent = '#0ea5e9';
@@ -2896,6 +3928,8 @@ const App = {
     document.getElementById('stage-modal-color-preview').textContent = stage.color || '#0ea5e9';
     document.getElementById('stage-modal-probability').value = stage.probability || 0;
     document.getElementById('stage-modal-type').value = stage.stage_type || 'open';
+    document.getElementById('stage-modal-group').value = String(stage.master_group || 3);
+    document.getElementById('stage-modal-milestone').value = stage.milestone || '';
     modal.classList.remove('hidden');
     setTimeout(() => document.getElementById('stage-modal-name')?.focus(), 50);
   },
@@ -2925,7 +3959,9 @@ const App = {
           name,
           color,
           probability,
-          stage_type: stageType
+          stage_type: stageType,
+          master_group: parseInt(document.getElementById('stage-modal-group').value, 10) || null,
+          milestone: document.getElementById('stage-modal-milestone').value || null
         });
         this.showToast(`Updated stage "${name}"`);
       } else {
@@ -2934,13 +3970,16 @@ const App = {
           name,
           color,
           probability,
-          stage_type: stageType
+          stage_type: stageType,
+          master_group: parseInt(document.getElementById('stage-modal-group').value, 10) || null,
+          milestone: document.getElementById('stage-modal-milestone').value || null
         });
         this.showToast(`Added stage "${name}"!`);
       }
 
       this.closeStageModal();
       await this.refreshData();
+      if (this.currentModule === 'settings') this.renderSettings();
     } catch (e) {
       this.showToast(`Stage operation failed: ${e.message}`, null, true);
     } finally {
@@ -3175,7 +4214,7 @@ const App = {
     if (!modal) return;
     const dealSelect = document.getElementById('tracker-ingest-deal');
     if (dealSelect) {
-      dealSelect.innerHTML = `<option value="">+ Auto-Create New Initiative</option>` +
+      dealSelect.innerHTML = `<option value="">+ Auto-Create New Partnership</option>` +
         this.deals.map(d => `<option value="${d.id}" ${dealId === d.id ? 'selected' : ''}>${d.title}</option>`).join('');
     }
     const txt = document.getElementById('tracker-ingest-text');
@@ -3208,9 +4247,8 @@ const App = {
     }
 
     try {
-      const res = await fetch('/api/integrations/ai-conversation-ingest', {
+      const data = await API.req('/integrations/ai-conversation-ingest', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           raw_text: text,
           source: sourceEl ? sourceEl.value : 'Tracker Slot',
@@ -3219,12 +4257,6 @@ const App = {
         })
       });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to ingest tracker context');
-      }
-
-      const data = await res.json();
       this.closeTrackerSyncModal();
       this.showToast(data.message || 'Successfully fed conversation into CRM!');
 
@@ -3240,6 +4272,70 @@ const App = {
         btn.disabled = false;
         btn.innerHTML = originalBtn;
       }
+    }
+  },
+
+  // ---------------- Outreach sheet import (admins) ----------------
+  async openSheetImportModal() {
+    this.toggleUserMenu(false);
+    document.getElementById('sheet-import-result')?.classList.add('hidden');
+    const f = document.getElementById('sheet-import-files');
+    if (f) f.value = '';
+    document.getElementById('modal-sheet-import')?.classList.remove('hidden');
+    this.loadImportHistory();
+  },
+
+  closeSheetImportModal() {
+    document.getElementById('modal-sheet-import')?.classList.add('hidden');
+  },
+
+  async loadImportHistory() {
+    const box = document.getElementById('sheet-import-history');
+    if (!box) return;
+    try {
+      const runs = await API.getImportHistory();
+      box.innerHTML = runs.slice(0, 6).map(r => {
+        const sm = r.summary || {};
+        return `<div class="flex justify-between gap-2"><span>${this._formatDateTimeIST(r.started_at)} · ${this._escapeHtml(this.getUser(r.run_by).name)}</span><span class="text-slate-500">${sm.records_created || 0} new · ${sm.records_updated || 0} updated · ${sm.records_kept_crm_edits || 0} kept</span></div>`;
+      }).join('') || '<div class="text-slate-400">No imports yet.</div>';
+    } catch (e) {
+      box.innerHTML = `<div class="text-slate-400">${this._escapeHtml(e.message)}</div>`;
+    }
+  },
+
+  async runSheetImport(mode) {
+    const out = document.getElementById('sheet-import-result');
+    const show = (html, ok) => {
+      if (!out) return;
+      out.className = `p-3 rounded-xl border text-[11px] ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-800'}`;
+      out.innerHTML = html;
+    };
+    show('Importing… this can take up to a minute.', true);
+    try {
+      let res;
+      if (mode === 'upload') {
+        const input = document.getElementById('sheet-import-files');
+        const files = Array.from(input?.files || []);
+        if (!files.length) return show('Choose the .xlsx file(s) first.', false);
+        const payload = await Promise.all(files.map(f => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({ name: f.name, content_b64: String(reader.result).split(',')[1] || '' });
+          reader.onerror = () => reject(new Error(`Could not read ${f.name}`));
+          reader.readAsDataURL(f);
+        })));
+        res = await API.importSheetFiles(payload);
+      } else {
+        res = await API.importSheetFromGoogle();
+      }
+      const w = (res.warnings || []);
+      show(`<div class="font-bold mb-1">Import finished (sheet dated ${this._escapeHtml(res.sheet_date)})</div>
+        <div>${res.records_created} new and ${res.records_updated} updated records · ${res.records_kept_crm_edits} kept as edited in the CRM</div>
+        <div>${res.organisations} organisations · ${res.contacts} contacts · ${res.activities} timeline entries · ${res.meetings} meetings · ${res.tasks} next-step tasks · ${res.contributions} contributions · ${res.leadership_asks} leadership asks</div>
+        ${w.length ? `<div class="mt-2 text-amber-800"><b>Check:</b><ul class="list-disc ml-4">${w.map(x => `<li>${this._escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}`, true);
+      await this.refreshData();
+      this.loadImportHistory();
+    } catch (e) {
+      show(this._escapeHtml(e.message), false);
     }
   },
 
@@ -3755,7 +4851,7 @@ const App = {
               <div class="flex items-center flex-wrap gap-2 mt-2">
                 ${head.company_id ? `<button onclick="App.openCompanyDetail('${head.company_id}')" class="px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-md text-[11px] font-semibold hover:underline">Org: ${this._escapeHtml(head.company_name || 'Open')}</button>` : ''}
                 ${head.contact_id ? `<button onclick="App.openContactDetail('${head.contact_id}')" class="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-md text-[11px] font-semibold hover:underline">Contact: ${this._escapeHtml(head.contact_name || 'Open')}</button>` : ''}
-                ${head.deal_id ? `<button onclick="App.openRecordDetail('${head.deal_id}')" class="px-2.5 py-0.5 bg-teal-50 text-teal-800 rounded-md text-[11px] font-semibold hover:underline">Initiative: ${this._escapeHtml(head.deal_title || 'Open')}</button>` : ''}
+                ${head.deal_id ? `<button onclick="App.openRecordDetail('${head.deal_id}')" class="px-2.5 py-0.5 bg-teal-50 text-teal-800 rounded-md text-[11px] font-semibold hover:underline">Partnership: ${this._escapeHtml(head.deal_title || 'Open')}</button>` : ''}
                 ${!head.company_id && !head.deal_id ? `<span class="px-2.5 py-0.5 bg-amber-50 text-amber-800 rounded-md text-[11px] font-semibold border border-amber-200">Unlinked Conversation</span>` : ''}
               </div>
             </div>
@@ -3768,9 +4864,9 @@ const App = {
           </div>
 
           <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
-            <span class="text-[11px] font-semibold text-slate-500">Associate Thread with CRM Initiative:</span>
+            <span class="text-[11px] font-semibold text-slate-500">Associate Thread with CRM Partnership:</span>
             <select onchange="App.quickLinkEmailDeal('${head.id}', this.value)" class="crm-select max-w-xs flex-1">
-              <option value="">Select Initiative to Link...</option>
+              <option value="">Select Partnership to Link...</option>
               ${(this.allDeals || this.deals).map(d => `<option value="${d.id}" ${d.id === head.deal_id ? 'selected' : ''}>${this._escapeHtml(d.title)}</option>`).join('')}
             </select>
           </div>
@@ -3800,7 +4896,7 @@ const App = {
       });
       this.emails = await API.getEmails({ limit: 150 });
       this.renderEmailsView();
-      this.showToast('Conversation linked to Initiative');
+      this.showToast('Conversation linked to Partnership');
     } catch (e) {
       this.showToast(`Could not link conversation: ${e.message}`, null, true);
     }
@@ -4113,13 +5209,13 @@ const App = {
     const q = val.toLowerCase().trim();
     const resultsEl = document.getElementById('cmdk-results');
     if (!q) {
-      resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">Search across initiatives, contacts, partner organizations...</div>`;
+      resultsEl.innerHTML = `<div class="py-6 text-center text-slate-400">Search across partnerships, contacts, partner organizations...</div>`;
       return;
     }
     const matches = [];
     this.deals.forEach(d => {
       if (d.title.toLowerCase().includes(q)) {
-        matches.push({ type: 'Initiative', title: d.title, sub: (d.tags && d.tags[0]) || 'Outreach', action: () => { App.closeCmdK(); App.openRecordDetail(d.id); } });
+        matches.push({ type: 'Partnership', title: d.title, sub: (d.tags && d.tags[0]) || 'Outreach', action: () => { App.closeCmdK(); App.openRecordDetail(d.id); } });
       }
     });
     this.contacts.forEach(c => {

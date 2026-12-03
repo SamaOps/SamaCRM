@@ -13,6 +13,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..security import decrypt_secret
+
 _EMAIL_SYNC_LOCK = threading.Lock()
 _LAST_EMAIL_SYNC_TS: Dict[str, float] = {}
 _EMAIL_SYNC_TTL_SECONDS = 300  # 5 minutes background auto-sync
@@ -398,6 +400,11 @@ def upsert_email_record(
                 sent_ts,
             ),
         )
+        if resolved_deal:
+            conn.execute(
+                "UPDATE deals SET last_activity_at = ? WHERE id = ? AND (last_activity_at IS NULL OR last_activity_at < ?)",
+                (str(sent_ts)[:10], resolved_deal, str(sent_ts)[:10]),
+            )
 
     created = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
     return {"email": dict(created), "inserted": True}
@@ -450,7 +457,7 @@ def send_email_via_smtp(
 
     smtp_host = account.get("smtp_host") or "smtp.gmail.com"
     smtp_port = int(account.get("smtp_port") or 465)
-    password = account.get("app_password") or ""
+    password = decrypt_secret(account.get("app_password")) or ""
 
     try:
         if smtp_port == 465:
@@ -529,7 +536,7 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
     imap_host = account.get("imap_host") or "imap.gmail.com"
     imap_port = int(account.get("imap_port") or 993)
     user_email = account["email_address"].lower()
-    password = account.get("app_password") or ""
+    password = decrypt_secret(account.get("app_password")) or ""
 
     if not password:
         raise ValueError("No App Password configured for this mailbox")

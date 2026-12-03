@@ -11,15 +11,110 @@ from pydantic import BaseModel
 from ..database import get_db, resolve_scoped_actor
 from ..services.gemini_service import gemini_service
 from ..services.tracker_sync_service import sync_from_tracker, get_tracker_feed_data
-from ..services.sheet_sync_service import sync_from_google_sheet
+from ..services import sheet_import_service as sheet_import
+from ..security import require_admin
+from ..config import settings
+import base64
 
 router = APIRouter(prefix="/api/integrations", tags=["Integrations & Sheet Sync"])
 
 
+class SheetImportRequest(BaseModel):
+    sheet_id: Optional[str] = None          # defaults to OUTREACH_SHEET_ID
+    include_tracker_csv: bool = True        # merge the bundled per-owner tracker (emails, phones, priority)
+
+
+class UploadedSheet(BaseModel):
+    name: str
+    content_b64: str
+
+
+class SheetUploadRequest(BaseModel):
+    files: List[UploadedSheet]
+
+
+def _tabs_from_upload(f: UploadedSheet) -> Dict[str, Any]:
+    raw = base64.b64decode(f.content_b64.split(",", 1)[-1])
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"{f.name} is larger than 15 MB")
+    name = f.name.lower()
+    if name.endswith((".xlsx", ".xlsm")) or raw[:2] == b"PK":
+        return sheet_import.parse_xlsx(raw)
+    text = raw.decode("utf-8", errors="replace")
+    if "## Sheet name:" in text:
+        return sheet_import.parse_text_export(text)
+    raise HTTPException(status_code=400, detail=f"{f.name}: upload the Google Sheet downloaded as .xlsx (File > Download > Microsoft Excel)")
+
+
+@router.post("/sheet-import")
+def import_from_google_sheet(payload: Optional[SheetImportRequest] = None, x_user_id: Optional[str] = Header(default=None)):
+    """Admin: import the consolidated outreach sheet straight from Google (works while it is link-shared)."""
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
+    payload = payload or SheetImportRequest()
+    from ..services import lookup_service as lk
+    with get_db() as conn:
+        sheet_id = payload.sheet_id or lk.get_setting(conn, "outreach_sheet_id", settings.OUTREACH_SHEET_ID)
+        gids = lk.get_setting(conn, "sheet_tab_gids", {}) or {}
+    try:
+        tabs = sheet_import.fetch_google_tabs(sheet_id, gids)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    tracker = sheet_import.load_bundled_tracker_rows() if payload.include_tracker_csv else []
+    return sheet_import.run_import(tabs, tracker, run_by=actor["id"], source_label="google")
+
+
+@router.post("/sheet-import/upload")
+def import_from_uploaded_sheets(payload: SheetUploadRequest, x_user_id: Optional[str] = Header(default=None)):
+    """
+    Admin: import from uploaded files. Accepts the consolidated view (.xlsx) and/or the per-owner
+    'Outreach Tracker - Active Conversations' (.xlsx). Both are merged by organisation name.
+    """
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
+    if not payload.files:
+        raise HTTPException(status_code=400, detail="Attach at least one file")
+    consolidated: Dict[str, Any] = {}
+    tracker_rows: List[Dict[str, str]] = []
+    for f in payload.files[:4]:
+        tabs = _tabs_from_upload(f)
+        if any(t in tabs for t in ("Prospects", "Existing partners", "Meetings & calls")):
+            consolidated.update(tabs)
+        rows = sheet_import.tracker_rows_from_tabs({k: v for k, v in tabs.items() if k not in ("Summary", "Existing partners", "Prospects", "Meetings & calls")})
+        tracker_rows.extend(rows)
+    if not consolidated and not tracker_rows:
+        raise HTTPException(status_code=400, detail="No recognisable tabs found (expected 'Prospects' / 'Existing partners' or owner tabs with a 'Company' column)")
+    if not tracker_rows:
+        tracker_rows = sheet_import.load_bundled_tracker_rows()
+    return sheet_import.run_import(consolidated, tracker_rows, run_by=actor["id"], source_label="upload")
+
+
+@router.get("/sheet-import/history")
+def import_history(x_user_id: Optional[str] = Header(default=None)):
+    require_admin(resolve_scoped_actor(x_user_id))
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 20").fetchall()
+    for r in rows:
+        if isinstance(r.get("summary"), str):
+            try:
+                r["summary"] = json.loads(r["summary"])
+            except Exception:
+                pass
+    return rows
+
+
+@router.get("/sheet-import/coverage")
+def import_coverage(x_user_id: Optional[str] = Header(default=None)):
+    """Admin: data check. Is every cell of the imported sheets stored in the CRM?"""
+    require_admin(resolve_scoped_actor(x_user_id))
+    with get_db() as conn:
+        return sheet_import.coverage_report(conn)
+
+
 @router.post("/sheet-sync")
-def trigger_sheet_sync(clear_samatracker: bool = False):
-    """Google Sheet sync is disabled; Sama CRM database is now the primary source of truth."""
-    return {"status": "disabled", "message": "CRM database is now the primary source of truth."}
+def legacy_sheet_sync():
+    """Replaced by /api/integrations/sheet-import."""
+    raise HTTPException(status_code=410, detail="Use 'Import outreach sheet' (POST /api/integrations/sheet-import)")
 
 class ConversationIngestRequest(BaseModel):
     raw_text: str
@@ -52,7 +147,7 @@ def trigger_tracker_sync(payload: Optional[TrackerSyncRequest] = None):
     return {"status": "disabled", "processed_slots": 0, "conversations_synced": 0, "remaining_slots": 0}
 
 @router.post("/ai-conversation-ingest")
-def ingest_conversation_context(payload: ConversationIngestRequest):
+def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: Optional[str] = Header(default=None)):
     """
     Dynamically ingest ongoing conversation context logged in SamaTracker or external chats.
     Uses Gemini AI to parse the conversation into structured CRM entities (Partner, Contact, Initiative, Touchpoint, Tasks).
@@ -101,8 +196,9 @@ def ingest_conversation_context(payload: ConversationIngestRequest):
             "next_action_due_days": 3
         }
 
-    # Resolve owner
-    owner_id = "u_ganesh"
+    # Resolve owner: the named owner if given, else whoever is logging this
+    actor = resolve_scoped_actor(x_user_id)
+    owner_id = actor["id"] if actor else None
     with get_db() as conn:
         if payload.owner_email:
             u = conn.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(?)", (payload.owner_email.strip(),)).fetchone()
@@ -163,6 +259,10 @@ def ingest_conversation_context(payload: ConversationIngestRequest):
                 INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, closing_date, owner_id, source, donation_type)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (deal_id, title, contact_id, company_id, pipe_id, stage_id, amount, closing, owner_id, payload.source or "Tracker", donation_type))
+            from ..services.partnership_service import infer_contribution_types
+            ai_types = infer_contribution_types(conn, str(donation_type), payload.raw_text[:2000])
+            conn.execute("UPDATE deals SET contribution_types = ?, last_activity_at = ? WHERE id = ?",
+                         (json.dumps(ai_types), date.today().isoformat(), deal_id))
 
         # 4. Record Touchpoint with the actual conversation context
         tp_id = f"tp_{uuid.uuid4().hex[:6]}"

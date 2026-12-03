@@ -4,12 +4,24 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sama CRM | Outreach & Pipeline Hub</title>
-  <link rel="stylesheet" href="/css/style.css">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Sign-In SDK -->
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <meta name="theme-color" content="#0f172a">
+  <!-- Signed-in visitors skip the sign-in card entirely (decided before the first paint) -->
+  <script>try{var _s=JSON.parse(localStorage.getItem('sama_crm_session')||'null');if(_s&&_s.token)document.documentElement.classList.add('signed-in','data-loading');}catch(e){}</script>
+  <link rel="preconnect" href="https://accounts.google.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Prebuilt, minified Tailwind (frontend/build/build.sh). Replaces the in-browser CDN compiler. -->
+  <link rel="stylesheet" href="/css/tailwind.css?v=8290ff8372">
+  <link rel="stylesheet" href="/css/style.css?v=71a99e46c3">
+  <!-- Inter loads without blocking the first paint; the system font shows until it arrives -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <!-- Google Sign-In SDK: tells the app the moment it is ready (or failed) instead of the app guessing -->
+  <script src="https://accounts.google.com/gsi/client" async onload="window.__gsiLoaded=true;if(typeof App!=='undefined'&&App.onGsiLoad)App.onGsiLoad()" onerror="window.__gsiFailed=true;if(typeof App!=='undefined'&&App.onGsiError)App.onGsiError()"></script>
+  <script src="/js/api.js?v=283a8fd3f3" defer></script>
+  <script src="/js/app.js?v=8d586278b0" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-teal-500 selection:text-white">
+  <div id="top-progress"></div>
 
   <!-- AUTHENTICATION SCREEN (Enterprise Architecture & Clean Design) -->
   <div id="auth-gate-screen" class="min-h-screen w-full bg-slate-900 flex flex-col items-center justify-center p-4 z-50">
@@ -22,27 +34,34 @@
       </div>
 
       <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">Sama Outreach</h1>
-      <p class="text-xs text-slate-500 font-medium mt-1 mb-6">Sign in to your outreach and pipeline dashboard</p>
+      <p class="text-xs text-slate-500 font-medium mt-1 mb-6">Partnerships, contributions and grants in one place</p>
 
-      <!-- Google Sign-In Container -->
-      <div class="w-full mb-4">
-        <div id="google-btn-container" class="w-full hidden justify-center items-center"></div>
-        <button id="google-fallback-btn" type="button" onclick="App.triggerGoogleLogin()" class="w-full flex items-center justify-center space-x-2.5 py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs text-slate-700 shadow-2xs hover:border-slate-400 transition">
+      <!-- Google Sign-In: a placeholder of the same size holds the spot while Google's script loads -->
+      <div class="w-full mb-3">
+        <div id="google-btn-skeleton" class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center space-x-2 text-[11px] text-slate-400 font-medium">
+          <span class="login-spinner"></span><span>Loading Google sign-in…</span>
+        </div>
+        <div id="google-btn-container" class="w-full hidden justify-center items-center min-h-[44px]"></div>
+        <button id="google-fallback-btn" type="button" onclick="App.retryGoogleSignIn()" class="hidden w-full flex items-center justify-center space-x-2.5 py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl font-semibold text-xs text-slate-700 hover:border-slate-400 transition">
           <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
             <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
           </svg>
-          <span class="whitespace-nowrap">Continue with Google</span>
+          <span class="whitespace-nowrap">Retry Google sign-in</span>
         </button>
+        <!-- Progress / error messages for sign-in -->
+        <div id="login-status" class="hidden mt-3 text-[11px] rounded-xl px-3 py-2 text-left"></div>
+        <p class="mt-3 text-[10px] text-slate-400">Use your Sama Google account (<span id="login-domain">@thesama.in</span>)</p>
       </div>
 
+      <div id="dev-login-section" class="hidden">
       <!-- Divider -->
       <div class="relative my-4">
         <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
         <div class="relative flex justify-center text-[10px] uppercase font-bold text-slate-400 bg-white px-2">
-          <span>Or with work email</span>
+          <span>Local development login</span>
         </div>
       </div>
 
@@ -57,10 +76,8 @@
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
       </form>
-
-      <div class="mt-6 pt-4 border-t border-slate-100 text-[10px] text-slate-400">
-        Protected by enterprise grade encryption • Sama CRM
       </div>
+
     </div>
   </div>
 
@@ -84,7 +101,7 @@
       <div class="flex-1 max-w-md mx-6">
         <button onclick="App.openCmdK()" class="w-full h-9 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded-lg px-3 flex items-center justify-between text-xs transition border border-transparent hover:border-slate-300">
           <div class="flex items-center space-x-2">
-            <span>Search contacts, partner organizations, initiatives...</span>
+            <span>Search contacts, organisations, partnerships...</span>
           </div>
           <kbd class="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[10px] text-slate-400 font-mono">⌘K</kbd>
         </button>
@@ -94,7 +111,7 @@
       <div class="flex items-center space-x-2 relative">
         <button onclick="App.openAddDealModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg flex items-center space-x-1.5 text-xs font-semibold shadow-xs transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          <span>New Initiative</span>
+          <span>New Partnership</span>
         </button>
 
         <!-- Notifications -->
@@ -134,6 +151,14 @@
             <div class="px-4 py-2 text-[11px] text-slate-500 flex items-center justify-between border-b border-slate-100">
               <span>Organization</span>
               <span class="font-semibold text-slate-700">Sama Outreach</span>
+            </div>
+
+            <!-- Admin: import outreach sheet -->
+            <div id="user-menu-admin" class="hidden p-1.5 border-b border-slate-100">
+              <button type="button" onclick="App.openSheetImportModal()" class="w-full flex items-center space-x-2.5 py-2 px-3 text-slate-700 hover:text-teal-800 hover:bg-teal-50/70 rounded-xl font-medium transition text-xs">
+                <svg class="w-4 h-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                <span>Import outreach sheet</span>
+              </button>
             </div>
 
             <!-- Sign Out Action -->
@@ -191,7 +216,7 @@
             <span id="badge-contacts" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">0</span>
           </button>
 
-          <!-- Partner Organizations -->
+          <!-- Organisations -->
           <button onclick="App.navigate('companies')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="companies">
             <div class="flex items-center space-x-2.5 min-w-0">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -203,7 +228,7 @@
                 <path d="M10 14h4"/>
                 <path d="M10 18h4"/>
               </svg>
-              <span class="whitespace-nowrap truncate">Partner Organizations</span>
+              <span class="whitespace-nowrap truncate">Organisations</span>
             </div>
             <span id="badge-companies" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 ml-1.5 shrink-0">0</span>
           </button>
@@ -216,7 +241,7 @@
                 <path d="M6 6h10"/>
                 <path d="M6 10h10"/>
               </svg>
-              <span>Programs & Offerings</span>
+              <span>Programmes</span>
             </div>
           </button>
 
@@ -255,6 +280,22 @@
               <span>Reports</span>
             </div>
           </button>
+
+          <!-- Sheet view: live data in the exact layout of the outreach workbooks -->
+          <button onclick="App.navigate('sheets')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="sheets">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
+              <span>Sheet view</span>
+            </div>
+          </button>
+
+          <!-- Settings (admins) -->
+          <button id="nav-settings" onclick="App.navigate('settings')" class="hidden nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="settings">
+            <div class="flex items-center space-x-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Settings</span>
+            </div>
+          </button>
         </div>
       </aside>
 
@@ -266,34 +307,15 @@
           <!-- Row 1: Primary Pipeline Tabs & View Switchers -->
           <div class="bg-white border-b border-slate-100 px-4 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0 select-none">
             <div class="flex items-center overflow-x-auto no-scrollbar max-w-full">
-              <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 h-8 shrink-0">
-                <button type="button" onclick="App.setPipeline('corporate')" id="pipe-pill-corporate" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-semibold bg-white shadow-xs text-blue-700 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
-                  <span>Corporate Outreach</span>
-                  <span id="pipe-count-corporate" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">0</span>
-                </button>
-                <button type="button" onclick="App.setPipeline('ngo')" id="pipe-pill-ngo" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                  <span>NGO Partners</span>
-                  <span id="pipe-count-ngo" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
-                </button>
-                <button type="button" onclick="App.setPipeline('grants')" id="pipe-pill-grants" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
-                  <span>Grants & Fellowship</span>
-                  <span id="pipe-count-grants" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
-                </button>
-                <button type="button" onclick="App.setPipeline('master')" id="pipe-pill-master" class="pipe-pill h-7 px-2.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center space-x-1.5 whitespace-nowrap">
-                  <span class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
-                  <span>Master Overview</span>
-                  <span id="pipe-count-master" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
-                </button>
+              <div id="pipeline-pills" class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 h-8 shrink-0">
+                <!-- rendered from the pipelines in the database (Settings → Pipelines) -->
               </div>
             </div>
 
             <div class="flex items-center space-x-2 shrink-0">
-              <!-- Scope Toggle: My Initiatives vs All Team (Hidden for Members) -->
+              <!-- Scope Toggle: My records vs All Team (Hidden for Members) -->
               <div id="scope-toggle-container" class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 h-8 shrink-0">
-                <button id="scope-pill-my" type="button" onclick="App.setScopeFilter('my')" class="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition text-slate-600 hover:text-slate-800">My Initiatives</button>
+                <button id="scope-pill-my" type="button" onclick="App.setScopeFilter('my')" class="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition text-slate-600 hover:text-slate-800">My records</button>
                 <button id="scope-pill-all" type="button" onclick="App.setScopeFilter('all')" class="h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition bg-white shadow-xs text-teal-800">All Team</button>
               </div>
               <span id="member-workspace-pill" class="hidden h-8 px-3 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 items-center">My Workspace</span>
@@ -314,28 +336,41 @@
                 <option value="all">All Owners</option>
               </select>
 
-              <!-- Donation / Contribution Type Filter (Dynamic counts) -->
-              <select id="filter-donation-type" onchange="App.filterDeals()" class="crm-select shrink-0">
-                <option value="all">All Contribution Types</option>
-                <option value="CSR Funds">CSR Funds</option>
-                <option value="Laptops & Hardware Devices">Laptops & Devices</option>
-                <option value="Both (CSR Funds + Laptops)">Both (Funds & Tech)</option>
-                <option value="Employee Volunteering / Mentorship">Volunteering & Mentorship</option>
-                <option value="Pro Bono / In-Kind Support">In-Kind Support</option>
+              <!-- Contribution type filter: Laptops / Funds / Laptops + Funds / Volunteering ... (dynamic counts) -->
+              <select id="filter-donation-type" onchange="App.filterDeals()" class="crm-select shrink-0" title="What the partner gives">
+                <option value="all">All contribution types</option>
+              </select>
+
+              <!-- Temperature (how warm the conversation is) -->
+              <select id="filter-temperature" onchange="App.filterDeals()" class="crm-select shrink-0" title="How warm the conversation is">
+                <option value="all">Any temperature</option>
+              </select>
+
+              <!-- Priority -->
+              <select id="filter-priority" onchange="App.filterDeals()" class="crm-select shrink-0" title="Priority">
+                <option value="all">Any priority</option>
               </select>
 
               <!-- Sort Control -->
               <select id="sort-deals" onchange="App.filterDeals()" class="crm-select shrink-0">
-                <option value="date_asc">Sort: Target Date</option>
-                <option value="donation_type">Sort: Donation Type</option>
-                <option value="company_asc">Sort: Partner (A–Z)</option>
-                <option value="stage_order">Sort: Stage Order</option>
+                <option value="date_asc">Sort: Next step due</option>
+                <option value="last_activity">Sort: Longest without contact</option>
+                <option value="priority">Sort: Priority</option>
+                <option value="donation_type">Sort: Contribution type</option>
+                <option value="company_asc">Sort: Organisation (A–Z)</option>
+                <option value="stage_order">Sort: Stage</option>
               </select>
+
+              <!-- Needs leadership input -->
+              <button id="filter-leadership-btn" type="button" onclick="App.toggleLeadershipFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
+                <span id="leadership-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+                <span>Needs leadership</span>
+              </button>
 
               <!-- Overdue Only Toggle Button -->
               <button id="filter-overdue-btn" type="button" onclick="App.toggleOverdueFilter()" class="h-8 px-2.5 rounded-lg text-xs font-medium border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center space-x-1.5 whitespace-nowrap shrink-0 transition">
                 <span id="overdue-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
-                <span>Overdue Only</span>
+                <span>Overdue next steps</span>
               </button>
 
               <!-- Reset Filters Button (Shown dynamically when filtered) -->
@@ -345,23 +380,23 @@
             </div>
 
             <div class="flex items-center space-x-2 text-[11px] font-semibold text-slate-500 shrink-0">
-              <span id="pipeline-deals-count" class="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700">0 Initiatives</span>
+              <span id="pipeline-deals-count" class="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700">0 records</span>
             </div>
           </div>
 
-          <div id="board-container" class="flex-1 overflow-x-auto p-4 pb-5 flex space-x-3.5 bg-slate-100/70"></div>
+          <div id="board-container" class="flex-1 overflow-x-auto p-4 pb-5 flex space-x-3.5 bg-slate-100/70"><div class="board-skeleton"><div></div><div></div><div></div><div></div></div></div>
           <div id="list-container" class="hidden flex-1 overflow-y-auto bg-white p-4">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th class="py-2.5 px-3">Outreach Initiative</th>
-                  <th class="py-2.5 px-3">Partner Organization & Contact</th>
-                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('donation_type')">Contribution Type ↕</th>
+                  <th class="py-2.5 px-3">Organisation</th>
+                  <th class="py-2.5 px-3">Contact</th>
+                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('donation_type')">Contributions ↕</th>
                   <th class="py-2.5 px-3">Stage</th>
-                  <th class="py-2.5 px-3">Program Focus</th>
-                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('date_asc')">Follow-up Date ↕</th>
+                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('priority')">Priority ↕</th>
+                  <th class="py-2.5 px-3">Next step</th>
+                  <th class="py-2.5 px-3 cursor-pointer hover:text-teal-700" onclick="App.toggleListSort('last_activity')">Last contact ↕</th>
                   <th class="py-2.5 px-3">Owner</th>
-                  <th class="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody id="list-deals-tbody" class="divide-y divide-slate-100"></tbody>
@@ -369,65 +404,141 @@
           </div>
         </section>
 
-        <!-- HOME VIEW (OUTREACH FOCUSED - NO REVENUE) -->
-        <section id="view-home" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6">
-          <div class="flex items-center justify-between pb-4 border-b border-slate-200">
+        <!-- HOME VIEW: "My day" + the Summary tab of the outreach sheet, live -->
+        <section id="view-home" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
-              <h1 id="home-greeting" class="text-xl font-bold text-slate-900">Good afternoon</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Sama Outreach Dashboard • Active Prospecting & Follow-up Cadence</p>
+              <h1 id="home-greeting" class="text-xl font-bold text-slate-900">Welcome back</h1>
+              <p class="text-xs text-slate-500 mt-0.5">Partnerships, contributions and follow-ups across Corporate, NGO and Grants</p>
             </div>
             <div class="flex items-center space-x-2">
-              <button onclick="App.openAddContactModal()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition">
-                + Add Contact
-              </button>
-              <button onclick="App.openAddDealModal()" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition">
-                + New Initiative
-              </button>
+              <button onclick="App.openAddContactModal()" class="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition">+ Add contact</button>
+              <button onclick="App.openAddDealModal()" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold shadow-xs transition">+ New partnership</button>
             </div>
           </div>
 
-          <!-- Outreach KPI Grid (No dollar revenue) -->
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active Outreach Leads</div>
+          <!-- KPIs -->
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-semibold text-slate-500">Live conversations</div>
               <div id="home-stat-prospects" class="text-2xl font-bold text-slate-900 mt-1">0</div>
-              <div class="text-[10px] text-teal-600 font-medium mt-1">In active outreach pipeline</div>
+              <div id="home-stat-prospects-sub" class="text-[10px] text-slate-500 mt-1">&nbsp;</div>
             </div>
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Meetings Scheduled</div>
-              <div id="home-stat-meetings" class="text-2xl font-bold text-teal-600 mt-1">0</div>
-              <div class="text-[10px] text-slate-400 font-medium mt-1">Qualified discovery calls</div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-semibold text-slate-500">Partners contributing</div>
+              <div id="home-stat-partners" class="text-2xl font-bold text-emerald-700 mt-1">0</div>
+              <div id="home-stat-partners-sub" class="text-[10px] text-slate-500 mt-1">first + repeat</div>
             </div>
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Follow-ups Today</div>
-              <div id="home-stat-tasks" class="text-2xl font-bold text-indigo-600 mt-1">0</div>
-              <div class="text-[10px] text-slate-400 font-medium mt-1">Cadence tasks due today</div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-semibold text-slate-500">Devices received</div>
+              <div id="home-stat-devices" class="text-2xl font-bold text-indigo-700 mt-1">0</div>
+              <div id="home-stat-devices-sub" class="text-[10px] text-slate-500 mt-1">&nbsp;</div>
             </div>
-            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Overdue Actions</div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-semibold text-slate-500">Follow-ups due today</div>
+              <div id="home-stat-tasks" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">your next steps</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-semibold text-slate-500">Overdue next steps</div>
               <div id="home-stat-overdue" class="text-2xl font-bold text-rose-600 mt-1">0</div>
-              <div class="text-[10px] text-rose-500 font-medium mt-1">Requires immediate follow-up</div>
+              <div class="text-[10px] text-rose-500 mt-1">need a follow-up</div>
             </div>
           </div>
 
-          <!-- Two Main Columns: Follow-up Cadence & Outreach Stages -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+            <!-- Pipeline at a glance -->
             <div class="bg-white rounded-xl border border-slate-200 p-4">
               <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
-                <span class="font-bold text-xs text-slate-800 uppercase tracking-wider">Today's Follow-up Cadence</span>
-                <span id="home-tasks-count-pill" class="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full">0 Tasks</span>
+                <span class="font-bold text-xs text-slate-800">Pipeline at a glance</span>
+                <button onclick="App.navigate('pipelines')" class="text-[11px] text-teal-700 hover:text-teal-900 font-semibold">Open board →</button>
               </div>
-              <div id="home-today-tasks" class="divide-y divide-slate-100 text-xs"></div>
+              <div id="home-stage-funnel" class="space-y-2.5 text-xs"></div>
+              <div id="home-temperature" class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5 text-[10px]"></div>
             </div>
 
+            <!-- Upcoming meetings & deadlines -->
             <div class="bg-white rounded-xl border border-slate-200 p-4">
               <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
-                <span class="font-bold text-xs text-slate-800 uppercase tracking-wider">Outreach Cadence by Stage</span>
-                <button onclick="App.navigate('pipelines')" class="text-[11px] text-teal-600 hover:text-teal-800 font-semibold">View Board →</button>
+                <span class="font-bold text-xs text-slate-800">Upcoming meetings &amp; deadlines</span>
               </div>
-              <div id="home-stage-funnel" class="space-y-2 text-xs"></div>
+              <div id="home-meetings" class="divide-y divide-slate-100 text-xs"></div>
+            </div>
+
+            <!-- Today's follow-ups -->
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <span class="font-bold text-xs text-slate-800">Today's follow-ups</span>
+                <span id="home-tasks-count-pill" class="text-[10px] bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded-full">0</span>
+              </div>
+              <div id="home-today-tasks" class="divide-y divide-slate-100 text-xs max-h-72 overflow-y-auto"></div>
             </div>
           </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <!-- Decisions and inputs needed from leadership -->
+            <div class="bg-white rounded-xl border border-amber-200 p-4">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-amber-100">
+                <span class="font-bold text-xs text-amber-900">Decisions &amp; inputs needed from leadership</span>
+                <span id="home-leadership-count" class="text-[10px] bg-amber-50 text-amber-800 font-bold px-2 py-0.5 rounded-full border border-amber-200">0</span>
+              </div>
+              <div id="home-leadership" class="space-y-2 text-xs max-h-80 overflow-y-auto"></div>
+            </div>
+
+            <!-- Gone quiet -->
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <span class="font-bold text-xs text-slate-800">Gone quiet (no contact in 14+ days)</span>
+                <span id="home-quiet-count" class="text-[10px] bg-slate-100 text-slate-700 font-bold px-2 py-0.5 rounded-full">0</span>
+              </div>
+              <div id="home-quiet" class="divide-y divide-slate-100 text-xs max-h-80 overflow-y-auto"></div>
+            </div>
+          </div>
+
+          <!-- Live accounts by owner -->
+          <div class="bg-white rounded-xl border border-slate-200 p-4">
+            <div class="mb-3 pb-2 border-b border-slate-100 font-bold text-xs text-slate-800">Live accounts by owner</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="text-[10px] uppercase tracking-wider text-slate-500"><tr>
+                  <th class="text-left py-1.5">Owner</th><th class="text-right">Partners</th><th class="text-right">Hot</th><th class="text-right">Warm</th><th class="text-right">Waiting on them</th><th class="text-right">Total live</th>
+                </tr></thead>
+                <tbody id="home-by-owner" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SHEET VIEW: the outreach workbooks, rebuilt live from the CRM -->
+        <section id="view-sheets" class="module-view hidden flex-1 flex flex-col overflow-hidden">
+          <div class="bg-white border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div>
+              <h1 class="text-base font-bold text-slate-900">Sheet view</h1>
+              <p class="text-[11px] text-slate-500">Live CRM data in the same columns as the outreach workbooks. Click a row to open the record; edits made in the CRM show here.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                <button id="sheet-layout-consolidated" onclick="App.setSheetLayout('consolidated')" class="px-3 py-1 rounded-md font-semibold">Consolidated view</button>
+                <button id="sheet-layout-tracker" onclick="App.setSheetLayout('tracker')" class="px-3 py-1 rounded-md font-medium">Owner tracker</button>
+              </div>
+              <input id="sheet-search" oninput="App.renderSheetTab()" placeholder="Filter rows…" class="h-8 px-2.5 border border-slate-200 rounded-lg text-xs w-44" />
+              <button onclick="App.downloadSheet()" class="h-8 px-3 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-semibold">Download .xlsx</button>
+            </div>
+          </div>
+          <div id="sheet-tabs" class="bg-white border-b border-slate-200 px-5 flex gap-4 text-xs shrink-0 overflow-x-auto"></div>
+          <div class="flex-1 overflow-auto">
+            <div id="sheet-table" class="min-w-max"></div>
+          </div>
+        </section>
+
+        <!-- SETTINGS VIEW (admins): everything that used to be hardcoded -->
+        <section id="view-settings" class="module-view hidden flex-1 flex flex-col overflow-hidden">
+          <div class="bg-white border-b border-slate-200 px-5 py-3 shrink-0">
+            <h1 class="text-base font-bold text-slate-900">Settings</h1>
+            <p class="text-[11px] text-slate-500">Pipelines, stages, dropdown lists, programmes, team and the sheet import. Changes apply to everyone immediately.</p>
+          </div>
+          <div id="settings-tabs" class="bg-white border-b border-slate-200 px-5 flex gap-5 text-xs shrink-0"></div>
+          <div id="settings-body" class="flex-1 overflow-y-auto p-5"></div>
         </section>
 
         <!-- CONTACTS VIEW -->
@@ -455,7 +566,6 @@
                   <th class="py-2.5 px-3">Email & Phone</th>
                   <th class="py-2.5 px-3">Status / Touches</th>
                   <th class="py-2.5 px-3">Owner</th>
-                  <th class="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody id="contacts-tbody" class="divide-y divide-slate-100"></tbody>
@@ -467,7 +577,7 @@
         <section id="view-companies" class="module-view hidden flex-1 overflow-y-auto p-6 bg-white">
           <div class="pb-4 border-b border-slate-200 mb-6 flex items-center justify-between">
             <div>
-              <h2 class="font-bold text-base text-slate-900">Partner Organizations</h2>
+              <h2 class="font-bold text-base text-slate-900">Organisations</h2>
               <p class="text-xs text-slate-500 mt-0.5">Corporate CSR sponsors, implementation NGOs, and philanthropic foundations</p>
             </div>
             <button type="button" onclick="App.openAddCompanyModal()" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs shadow-xs transition flex items-center space-x-1.5">
@@ -524,7 +634,7 @@
                 <h2 class="font-bold text-sm text-slate-900">Partner Conversations & Email Inbox</h2>
                 <span id="email-connection-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">Checking mailbox...</span>
               </div>
-              <p class="text-[11px] text-slate-500 mt-0.5">Two-way prospect emails auto-matched to Contacts, Partner Organizations &amp; Initiatives</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">Two-way prospect emails auto-matched to Contacts, Organisations &amp; Partnerships</p>
             </div>
             <div class="flex items-center space-x-2 flex-wrap gap-y-2">
               <button type="button" onclick="App.openEmailConnectModal()" class="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold rounded-lg text-xs transition flex items-center space-x-1.5">
@@ -567,14 +677,10 @@
             <div>
               <div class="text-[10px] font-bold text-teal-800 uppercase tracking-widest">Sama CRM Analytics</div>
               <h1 class="text-xl font-bold text-slate-900 mt-0.5">Reports & Overview</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Real-time pipeline health, conversion metrics, team workload, and partner channels.</p>
+              <p class="text-xs text-slate-500 mt-0.5">Pipeline health, contributions received, team workload and channels.</p>
             </div>
             <div class="flex items-center space-x-3 text-xs">
-              <div class="flex items-center space-x-1.5 bg-white border border-slate-200 rounded-lg p-1 shadow-2xs">
-                <button type="button" onclick="App.setBiginPipeline('corporate')" id="bigin-pipe-corporate" class="px-3 py-1 rounded-md font-semibold text-teal-800 bg-teal-50 transition">Corporate Outreach</button>
-                <button type="button" onclick="App.setBiginPipeline('ngo')" id="bigin-pipe-ngo" class="px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">NGO Partners</button>
-                <button type="button" onclick="App.setBiginPipeline('grants')" id="bigin-pipe-grants" class="px-3 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition">Grants & Fellowship</button>
-              </div>
+              <div id="bigin-pipe-toggles" class="flex items-center space-x-1.5 bg-white border border-slate-200 rounded-lg p-1 shadow-2xs"></div>
               <button onclick="App.renderReports()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition flex items-center space-x-1 shadow-2xs">
                 <span>↻</span>
                 <span>Refresh</span>
@@ -585,7 +691,7 @@
           <!-- Zoho Bigin 4 Core KPI Summary Cards -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-teal-700">
-              <div class="text-xs text-slate-500 font-medium">Total Initiatives</div>
+              <div class="text-xs text-slate-500 font-medium">Total Partnerships</div>
               <div id="bigin-kpi-total" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
               <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
                 <span class="text-teal-700 font-semibold" id="bigin-kpi-active-sub">0 Active</span>
@@ -594,19 +700,19 @@
             </div>
 
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-emerald-600">
-              <div class="text-xs text-slate-500 font-medium">Partners Onboarded</div>
+              <div class="text-xs text-slate-500 font-medium">Partners contributing</div>
               <div id="bigin-kpi-won" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
               <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
                 <span class="text-emerald-700 font-semibold" id="bigin-kpi-won-steps">0 First • 0 Recurring</span>
               </div>
               <div class="text-[10px] text-slate-400 mt-0.5 flex items-center space-x-1">
                 <span class="text-emerald-700 font-semibold" id="bigin-kpi-success-sub">0%</span>
-                <span>conversion rate</span>
+                <span>of all records</span>
               </div>
             </div>
 
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-blue-600">
-              <div class="text-xs text-slate-500 font-medium">Key Stakeholders</div>
+              <div class="text-xs text-slate-500 font-medium">Contacts</div>
               <div id="bigin-kpi-contacts" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
               <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
                 <span class="text-slate-600 font-semibold" id="bigin-kpi-orgs-sub">0 Organizations</span>
@@ -624,6 +730,17 @@
             </div>
           </div>
 
+          <!-- Contributions received (impact) -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="font-bold text-sm text-slate-900">Contributions received</h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">Devices, funds and volunteer hours recorded in the contributions ledger</p>
+              </div>
+            </div>
+            <div id="reports-impact" class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs"></div>
+          </div>
+
           <!-- Bigin Pipeline Funnel & Stage Progression Grid -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <!-- Pipeline Stage Funnel -->
@@ -631,7 +748,7 @@
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
                   <h2 class="font-bold text-sm text-slate-900">Pipeline Stage Funnel</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Initiatives distribution across lifecycle stages</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Partnerships distribution across lifecycle stages</p>
                 </div>
                 <span id="bigin-funnel-pipe-label" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">Corporate Outreach</span>
               </div>
@@ -643,7 +760,7 @@
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
                   <h2 class="font-bold text-sm text-slate-900">Team Workload & Accountability</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Ownership of active initiatives, tasks, and secured partnerships</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Active partnerships, follow-ups and contributing partners per person</p>
                 </div>
                 <span class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-800 rounded-lg">Active Team</span>
               </div>
@@ -653,10 +770,10 @@
                     <tr>
                       <th class="py-2.5 px-3">Team Member</th>
                       <th class="py-2.5 px-3">Role</th>
-                      <th class="py-2.5 px-3">Initiatives</th>
-                      <th class="py-2.5 px-3">Secured</th>
+                      <th class="py-2.5 px-3">Partnerships</th>
+                      <th class="py-2.5 px-3">Partners</th>
                       <th class="py-2.5 px-3">Tasks</th>
-                      <th class="py-2.5 px-3">Win Rate</th>
+                      <th class="py-2.5 px-3">Partner rate</th>
                     </tr>
                   </thead>
                   <tbody id="bigin-team-tbody" class="divide-y divide-slate-100"></tbody>
@@ -671,8 +788,8 @@
             <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
-                  <h2 class="font-bold text-sm text-slate-900">Touchpoints by Channel</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Logged outreach interactions</p>
+                  <h2 class="font-bold text-sm text-slate-900">Conversations by channel</h2>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Emails, calls, LinkedIn messages and meetings logged</p>
                 </div>
               </div>
               <div id="bigin-channels-container" class="space-y-3"></div>
@@ -682,8 +799,8 @@
             <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
-                  <h2 class="font-bold text-sm text-slate-900">By Contribution Type</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">CSR Funds, Laptops & Hardware, Both</p>
+                  <h2 class="font-bold text-sm text-slate-900">Contribution mix</h2>
+                  <p class="text-[11px] text-slate-400 mt-0.5">What partners are giving: in discussion, onboarded and received</p>
                 </div>
               </div>
               <div id="bigin-donation-types-container" class="space-y-3"></div>
@@ -693,8 +810,8 @@
             <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <div>
-                  <h2 class="font-bold text-sm text-slate-900">Stakeholder Lead Sources</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Origins of partner contacts</p>
+                  <h2 class="font-bold text-sm text-slate-900">How we reached partners</h2>
+                  <p id="bigin-sources-sub" class="text-[11px] text-slate-400 mt-0.5">Outreach channel per partnership (Email + Call counts under both)</p>
                 </div>
               </div>
               <div id="bigin-sources-container" class="space-y-3"></div>
@@ -705,18 +822,18 @@
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
               <div>
-                <h2 class="font-bold text-sm text-slate-900">Comprehensive Initiatives Report</h2>
+                <h2 class="font-bold text-sm text-slate-900">Comprehensive Partnerships Report</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">All tracked partnerships segregated by contribution type, stage, and target date</p>
               </div>
               <div class="flex items-center space-x-2">
-                <span id="bigin-total-deals-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Initiatives</span>
+                <span id="bigin-total-deals-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Partnerships</span>
               </div>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-xs">
                 <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] border-y border-slate-200">
                   <tr>
-                    <th class="py-2.5 px-3">Initiative Name</th>
+                    <th class="py-2.5 px-3">Partnership Name</th>
                     <th class="py-2.5 px-3">Organization</th>
                     <th class="py-2.5 px-3">Primary Contact</th>
                     <th class="py-2.5 px-3">Contribution Type</th>
@@ -771,7 +888,7 @@
       <div class="p-5 border-b border-slate-200 space-y-3 bg-white">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <h1 id="slideover-title" class="text-base font-bold text-slate-900 truncate">Initiative Title</h1>
+            <h1 id="slideover-title" class="text-base font-bold text-slate-900 truncate">Partnership Title</h1>
             <p id="slideover-meta" class="text-xs text-slate-500 mt-0.5">Meta</p>
           </div>
           <div class="text-right shrink-0">
@@ -784,9 +901,10 @@
       </div>
       <div class="h-10 border-b border-slate-200 px-4 flex items-center space-x-5 shrink-0 text-xs font-semibold bg-slate-50 overflow-x-auto">
         <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700 whitespace-nowrap">Overview &amp; Timeline</button>
+        <button onclick="App.setRecordTab('contributions')" id="btn-tab-contributions" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Contributions</button>
         <button onclick="App.setRecordTab('emails')" id="btn-tab-emails" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Emails</button>
         <button onclick="App.setRecordTab('documents')" id="btn-tab-documents" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Documents</button>
-        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Outreach Touch History</button>
+        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Log activity</button>
         <button onclick="App.setRecordTab('audits')" id="btn-tab-audits" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Audit Log</button>
       </div>
       <div id="slideover-tab-content" class="flex-1 overflow-y-auto p-5"></div>
@@ -798,25 +916,19 @@
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
       <div class="flex items-center space-x-2 text-emerald-800 font-bold mb-1">
         <svg class="w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
-        <h3 class="text-sm">Mark Partner as Onboarded</h3>
+        <h3 id="won-modal-heading" class="text-sm">Partner onboarded</h3>
       </div>
       <p id="won-deal-title" class="text-slate-500 mb-4"></p>
       <div class="space-y-3.5 mb-5">
         <div>
-          <label class="font-bold text-slate-700">Partnership Onboarding Milestone</label>
-          <select id="won-milestone-select" class="w-full mt-1.5 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold text-slate-800">
-            <option value="first">First Donation / Grant Received</option>
-            <option value="recurring">Multiple / Recurring Contributions Received</option>
-          </select>
+          <label class="font-medium text-slate-600">Date</label>
+          <input type="date" id="won-date-input" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" />
         </div>
-        <div>
-          <label class="font-medium text-slate-600">Onboarding / Agreement Date</label>
-          <input type="date" id="won-date-input" value="2026-11-30" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" />
-        </div>
+        <p class="text-[11px] text-slate-500">Moves the record to <b id="won-target-stage">this stage</b>. Contributions (laptops, funds, volunteering hours) are recorded separately in the record's Contributions tab.</p>
       </div>
       <div class="flex justify-end space-x-2">
         <button onclick="App.closeWonModal()" class="px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-medium">Cancel</button>
-        <button onclick="App.confirmWonDeal()" class="px-4 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 transition shadow-2xs">Confirm Partner Onboarded</button>
+        <button onclick="App.confirmWonDeal()" class="px-4 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 transition shadow-2xs">Confirm</button>
       </div>
     </div>
   </div>
@@ -824,57 +936,151 @@
   <div id="modal-lost" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
       <div class="flex items-center space-x-2 text-rose-800 font-bold mb-1">
-        <svg class="w-4 h-4 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M10 15V9M14 15V9"/></svg>
-        <h3 class="text-sm">Pause Outreach / Not Aligned</h3>
+        <svg class="w-4 h-4 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
+        <h3 id="lost-modal-heading" class="text-sm">Close this conversation</h3>
       </div>
       <p id="lost-deal-title" class="text-slate-500 mb-4"></p>
       <div class="space-y-3 mb-5">
         <div>
-          <label class="font-medium text-slate-600">Reason for Pausing Outreach</label>
-          <select id="lost-reason-select" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold text-slate-800">
-            <option>CSR Grant / Budget Not Aligned</option>
-            <option>Priorities Shifted to Other Geography</option>
-            <option>Timing / Grant Cycle Closed for this Year</option>
-            <option>Unresponsive / No Follow-up Reply</option>
-            <option>Alternative Implementation Track Chosen</option>
-          </select>
+          <label class="font-medium text-slate-600">Reason</label>
+          <select id="lost-reason-select" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold text-slate-800"></select>
         </div>
         <div>
-          <label class="font-medium text-slate-600">Debrief Note</label>
-          <textarea id="lost-note-input" rows="2" placeholder="Brief note on why outreach was paused..." class="w-full mt-1 border border-slate-200 rounded-xl p-2 bg-slate-50"></textarea>
+          <label class="font-medium text-slate-600">Note</label>
+          <textarea id="lost-note-input" rows="2" placeholder="What did they say? When could we try again?" class="w-full mt-1 border border-slate-200 rounded-xl p-2 bg-slate-50"></textarea>
         </div>
       </div>
       <div class="flex justify-end space-x-2">
         <button onclick="App.closeLostModal()" class="px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button onclick="App.confirmLostDeal()" class="px-4 py-2 bg-rose-700 text-white font-bold rounded-xl hover:bg-rose-800 transition">Confirm Outreach Paused</button>
+        <button onclick="App.confirmLostDeal()" class="px-4 py-2 bg-rose-700 text-white font-bold rounded-xl hover:bg-rose-800 transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RECORD A CONTRIBUTION (laptops / funds / volunteering hours / grant tranche) -->
+  <div id="modal-contribution" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center space-x-2 text-emerald-800 font-bold mb-1">
+        <svg class="w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+        <h3 class="text-sm">Record a contribution received</h3>
+      </div>
+      <p id="contribution-deal-title" class="text-slate-500 mb-1"></p>
+      <p id="contribution-milestone-hint" class="text-[11px] text-emerald-700 mb-4"></p>
+      <form onsubmit="event.preventDefault(); App.submitContribution();" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="col-span-2">
+            <label class="font-semibold text-slate-700">What was given</label>
+            <select id="contribution-type" onchange="App.onContributionTypeChange()" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 font-semibold text-slate-800"></select>
+          </div>
+          <div id="contribution-qty-wrap">
+            <label class="font-semibold text-slate-700">Number of devices</label>
+            <input type="number" min="0" id="contribution-quantity" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" placeholder="e.g. 75" />
+          </div>
+          <div id="contribution-amount-wrap">
+            <label class="font-semibold text-slate-700">Amount (₹)</label>
+            <input type="number" min="0" step="1" id="contribution-amount" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" placeholder="e.g. 500000" />
+          </div>
+          <div id="contribution-hours-wrap">
+            <label class="font-semibold text-slate-700">Volunteer hours</label>
+            <input type="number" min="0" step="0.5" id="contribution-hours" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" placeholder="e.g. 40" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">Received on <span class="text-rose-500">*</span></label>
+            <input type="date" id="contribution-date" required class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">Programme</label>
+            <select id="contribution-programme" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"></select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">Location / site</label>
+            <input type="text" id="contribution-location" class="w-full mt-1 border border-slate-200 rounded-xl px-3 py-2 bg-slate-50" placeholder="e.g. Chennai SEZ (MAA12)" />
+          </div>
+          <div class="col-span-2">
+            <label class="font-semibold text-slate-700">Details</label>
+            <textarea id="contribution-description" rows="2" class="w-full mt-1 border border-slate-200 rounded-xl p-2 bg-slate-50" placeholder="e.g. 75 laptops collected from MAA12; write-off docs received"></textarea>
+          </div>
+          <div class="col-span-2 flex items-center gap-2">
+            <input type="checkbox" id="contribution-ack" class="rounded border-slate-300 text-teal-600" />
+            <label for="contribution-ack" class="text-[11px] font-semibold text-slate-700">Acknowledgement / receipt already sent</label>
+            <input type="text" id="contribution-receipt" class="flex-1 border border-slate-200 rounded-lg px-2 py-1 bg-slate-50" placeholder="Receipt / 80G no. (optional)" />
+          </div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-2">
+          <button type="button" onclick="App.closeContributionModal()" class="px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" id="btn-submit-contribution" class="px-4 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 transition">Save contribution</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT OUTREACH SHEET (admins) -->
+  <div id="modal-sheet-import" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 text-xs max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Import outreach sheet</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Brings the consolidated view (Existing partners, Prospects, Meetings &amp; calls, leadership asks) and the per-owner tracker into the CRM. Safe to run again: records the team has edited in the CRM keep their changes.</p>
+        </div>
+        <button onclick="App.closeSheetImportModal()" class="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-sm font-bold">×</button>
+      </div>
+      <div class="space-y-3">
+        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50">
+          <div class="font-semibold text-slate-800">Option 1: Upload .xlsx files (recommended)</div>
+          <p class="text-[11px] text-slate-500 mt-0.5">In Google Sheets: File → Download → Microsoft Excel (.xlsx). Upload the consolidated view, and optionally the "Outreach Tracker - Active Conversations" workbook for emails, phones and priorities.</p>
+          <input type="file" id="sheet-import-files" multiple accept=".xlsx,.xlsm,.txt" class="mt-2 block w-full text-[11px]" />
+          <button type="button" onclick="App.runSheetImport('upload')" class="mt-2 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg">Import uploaded files</button>
+        </div>
+        <div class="p-3 rounded-xl border border-slate-200">
+          <div class="font-semibold text-slate-800">Option 2: Read directly from Google Sheets</div>
+          <p class="text-[11px] text-slate-500 mt-0.5">Only works while the sheet is shared as "anyone with the link". Once it is restricted to the team, use Option 1.</p>
+          <button type="button" onclick="App.runSheetImport('google')" class="mt-2 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg">Import from Google Sheet</button>
+        </div>
+        <div id="sheet-import-result" class="hidden p-3 rounded-xl border text-[11px]"></div>
+        <div>
+          <div class="font-semibold text-slate-700 mb-1">Recent imports</div>
+          <div id="sheet-import-history" class="space-y-1 text-[11px] text-slate-600"></div>
+        </div>
       </div>
     </div>
   </div>
 
   <div id="modal-outreach" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
-      <h3 class="font-bold text-sm text-slate-900 mb-3">Log Outreach Touch</h3>
+      <h3 class="font-bold text-sm text-slate-900">Log call / meeting</h3>
+      <p id="outreach-target" class="text-[11px] text-slate-500 mt-0.5 mb-3"></p>
       <div class="space-y-3">
         <div class="grid grid-cols-5 gap-1.5" id="outreach-channel-btns">
-          <button type="button" onclick="App.setOutreachChannel('Email')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center bg-teal-600 text-white" data-ch="Email">Email</button>
-          <button type="button" onclick="App.setOutreachChannel('LinkedIn')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="LinkedIn">LinkedIn</button>
-          <button type="button" onclick="App.setOutreachChannel('WhatsApp')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="WhatsApp">WhatsApp</button>
-          <button type="button" onclick="App.setOutreachChannel('Call')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="Call">Call</button>
-          <button type="button" onclick="App.setOutreachChannel('Meeting')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center hover:bg-slate-50" data-ch="Meeting">Meeting</button>
+          <button type="button" onclick="App.setOutreachChannel('Email')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center" data-ch="Email">Email</button>
+          <button type="button" onclick="App.setOutreachChannel('LinkedIn')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center" data-ch="LinkedIn">LinkedIn</button>
+          <button type="button" onclick="App.setOutreachChannel('WhatsApp')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center" data-ch="WhatsApp">WhatsApp</button>
+          <button type="button" onclick="App.setOutreachChannel('Call')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center" data-ch="Call">Call</button>
+          <button type="button" onclick="App.setOutreachChannel('Meeting')" class="channel-btn py-1.5 rounded-lg border font-semibold text-center" data-ch="Meeting">Meeting</button>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <select id="outreach-direction" class="border rounded-lg p-2 bg-slate-50"><option>Sent</option><option>Received</option></select>
-          <select id="outreach-outcome" class="border rounded-lg p-2 bg-slate-50 font-semibold"><option>Replied</option><option>Interested</option><option>Meeting booked</option><option>No response</option></select>
+          <label class="block"><span class="block text-[10px] font-semibold text-slate-500 mb-1">Date</span>
+            <input type="date" id="outreach-date" onchange="App.syncOutreachOutcome()" class="w-full border rounded-lg p-2 bg-slate-50"></label>
+          <label class="block"><span class="block text-[10px] font-semibold text-slate-500 mb-1">Status</span>
+            <select id="outreach-outcome" class="w-full border rounded-lg p-2 bg-slate-50 font-semibold"></select></label>
         </div>
-        <textarea id="outreach-note" rows="2" placeholder="Summary note..." class="w-full border rounded-lg p-2 bg-slate-50"></textarea>
+        <div id="outreach-direction-wrap">
+          <select id="outreach-direction" class="w-full border rounded-lg p-2 bg-slate-50"><option value="Sent">We reached out (sent)</option><option value="Received">They replied / reached us (received)</option></select>
+        </div>
+        <div id="outreach-meeting-fields" class="hidden grid grid-cols-2 gap-2">
+          <label class="block"><span class="block text-[10px] font-semibold text-slate-500 mb-1">Sama side</span>
+            <input id="outreach-sama-side" placeholder="e.g. Brendon, Asad" class="w-full border rounded-lg p-2 bg-slate-50"></label>
+          <label class="block"><span class="block text-[10px] font-semibold text-slate-500 mb-1">Their side</span>
+            <input id="outreach-their-side" placeholder="e.g. CSR head" class="w-full border rounded-lg p-2 bg-slate-50"></label>
+        </div>
+        <textarea id="outreach-note" rows="3" placeholder="What happened / agenda…" class="w-full border rounded-lg p-2 bg-slate-50"></textarea>
         <div class="flex items-center space-x-2">
           <input type="checkbox" id="outreach-autocadence" checked class="rounded border-slate-300 text-teal-600" />
-          <label for="outreach-autocadence" class="text-[11px] font-semibold text-teal-900">Auto-create follow-up task +3 days out</label>
+          <label for="outreach-autocadence" id="outreach-autocadence-label" class="text-[11px] font-semibold text-teal-900">Create a follow-up task</label>
         </div>
       </div>
       <div class="mt-4 flex justify-end space-x-2">
         <button onclick="App.closeOutreachModal()" class="px-3 py-1.5 border rounded-lg">Cancel</button>
-        <button onclick="App.saveOutreach()" class="px-4 py-1.5 bg-teal-600 text-white font-bold rounded-lg">Save Touch</button>
+        <button id="outreach-save-btn" onclick="App.saveOutreach()" class="px-4 py-1.5 bg-teal-600 text-white font-bold rounded-lg">Save</button>
       </div>
     </div>
   </div>
@@ -886,10 +1092,10 @@
         <div>
           <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-50 px-2.5 py-1 rounded-md mb-2">
             <span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>
-            New Initiative
+            New record
           </span>
-          <h3 class="font-extrabold text-base text-slate-900 tracking-tight">Create Outreach Initiative</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">Register a prospective partner organization, lead champion, and pipeline track</p>
+          <h3 class="font-extrabold text-base text-slate-900 tracking-tight">New partnership or application</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Organisation, main contact, pipeline and what they could contribute</p>
         </div>
         <button onclick="App.closeAddDealModal()" class="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-sm font-bold transition">×</button>
       </div>
@@ -897,17 +1103,17 @@
       <form onsubmit="event.preventDefault(); App.submitAddDeal();" class="space-y-4">
         <div>
           <label class="block font-bold text-slate-800 mb-1.5">
-            Initiative / Campaign Title <span class="text-rose-500">*</span>
+            Name <span class="text-rose-500">*</span>
           </label>
-          <input type="text" id="add-deal-title" required placeholder="e.g. Health Equity Alliance - Q4 Outreach" class="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-slate-50/50 hover:bg-white transition" />
+          <input type="text" id="add-deal-title" required placeholder="e.g. Deutsche Bank India: laptops + employee volunteering" class="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-slate-50/50 hover:bg-white transition" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <!-- Partner Organization -->
+          <!-- Organisation -->
           <div class="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
             <div class="flex items-center justify-between">
               <label class="font-bold text-slate-800">
-                Partner Organization <span class="text-rose-500">*</span>
+                Organisation <span class="text-rose-500">*</span>
               </label>
               <button type="button" onclick="App.toggleNewOrgInput()" id="toggle-new-org-btn" class="text-[11px] font-bold text-teal-700 hover:text-teal-900 transition flex items-center gap-1">
                 <span>+ New Org</span>
@@ -948,74 +1154,64 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Pipeline Track <span class="text-rose-500">*</span></label>
+            <label class="block font-bold text-slate-800 mb-1.5">Pipeline <span class="text-rose-500">*</span></label>
             <select id="add-deal-pipeline" onchange="App.updateAddDealStages(this.value)" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
-              <option value="corporate">Corporate Outreach (CSR / Sponsorship)</option>
-              <option value="ngo">NGO Implementation Partners (On-Ground)</option>
-              <option value="grants">Grants / Fundraising / Fellowship Tracker</option>
+
             </select>
           </div>
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Initial Stage <span class="text-rose-500">*</span></label>
+            <label class="block font-bold text-slate-800 mb-1.5">Stage <span class="text-rose-500">*</span></label>
             <select id="add-deal-stage" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
               <!-- populated dynamically based on pipeline -->
             </select>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label class="block font-bold text-slate-800 mb-1.5">What could they contribute? <span class="text-[10px] font-normal text-slate-500">(pick all that apply)</span></label>
+          <div id="add-deal-contribution-types" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Outreach Focus / Program Area</label>
-            <select id="add-deal-program-area" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
-              <option value="Health Equity & Community Care">Health Equity & Community Care</option>
-              <option value="Youth Skills & Digital Literacy">Youth Skills & Digital Literacy</option>
-              <option value="Community Alliances & Advocacy">Community Alliances & Advocacy</option>
-              <option value="Grant & Foundation Alignment">Grant & Foundation Alignment</option>
-              <option value="Education & School Outreach">Education & School Outreach</option>
-              <option value="General Outreach Campaign">General Outreach Campaign</option>
+            <label class="block font-bold text-slate-800 mb-1.5">Priority</label>
+            <select id="add-deal-priority" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs">
             </select>
           </div>
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Target Follow-up Date</label>
-            <input type="date" id="add-deal-closing" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition" />
+            <label class="block font-bold text-slate-800 mb-1.5">Temperature</label>
+            <select id="add-deal-temperature" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-800 mb-1.5">Programme</label>
+            <select id="add-deal-program-area" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs"></select>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Lead Owner</label>
-            <select id="add-deal-owner" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
-              <!-- populated dynamically -->
-            </select>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-800 mb-1.5">Next step</label>
+            <input type="text" id="add-deal-next-step" placeholder="e.g. Send deck and cost sheet to Ruchi" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs" />
           </div>
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Lead Source</label>
-            <select id="add-deal-source" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
-              <option>Community Referral</option>
-              <option>LinkedIn Outreach</option>
-              <option selected>Email Campaign</option>
-              <option>Partner Conference</option>
-              <option>Inbound Inquiries</option>
-            </select>
+            <label class="block font-bold text-slate-800 mb-1.5">Due</label>
+            <input type="date" id="add-deal-closing" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs" />
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">
-              Contribution / Donation Type <span class="text-rose-500">*</span>
-            </label>
-            <select id="add-deal-donation-type" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition">
-              <option value="CSR Funds">CSR Funds / Grants</option>
-              <option value="Laptops & Hardware Devices">Laptops & Hardware Devices</option>
-              <option value="Both (CSR Funds + Laptops)">Both (CSR Funds + Laptops)</option>
-              <option value="Employee Volunteering / Mentorship">Volunteering & Mentorship</option>
-              <option value="Pro Bono / In-Kind Support">In-Kind / Logistics Support</option>
+            <label class="block font-bold text-slate-800 mb-1.5">Owner</label>
+            <select id="add-deal-owner" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-800 mb-1.5">How we connected</label>
+            <select id="add-deal-source" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs">
             </select>
           </div>
           <div>
-            <label class="block font-bold text-slate-800 mb-1.5">Target Grant / Sponsorship Value (₹)</label>
-            <input type="number" id="add-deal-amount" placeholder="e.g. 500000 (optional)" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs transition" />
+            <label class="block font-bold text-slate-800 mb-1.5">Expected value (₹, optional)</label>
+            <input type="number" id="add-deal-amount" placeholder="e.g. 500000" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium bg-white shadow-2xs" />
           </div>
         </div>
 
@@ -1026,15 +1222,15 @@
               <span>Ongoing Conversation / Dialogue Notes</span>
               <span class="text-[10px] font-normal text-amber-700">(Optional)</span>
             </label>
-            <span class="text-[10px] text-amber-700 font-medium">Auto-logged as Touchpoint</span>
+            <span class="text-[10px] text-amber-700 font-medium">Saved to the timeline</span>
           </div>
-          <textarea id="add-deal-conversation-notes" rows="2" placeholder="Paste recent email thread, WhatsApp exchange, or meeting summary to attach ongoing context to this initiative..." class="w-full border border-amber-200 rounded-xl p-2.5 text-xs font-normal focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs text-slate-800"></textarea>
+          <textarea id="add-deal-conversation-notes" rows="2" placeholder="Paste the latest email thread, WhatsApp exchange or meeting notes; it is saved to the timeline" class="w-full border border-amber-200 rounded-xl p-2.5 text-xs font-normal focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 bg-white shadow-2xs text-slate-800"></textarea>
         </div>
 
         <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-100">
           <button type="button" onclick="App.closeAddDealModal()" class="px-5 py-2.5 border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 transition shadow-2xs">Cancel</button>
           <button type="submit" class="px-5 py-2.5 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl shadow-md transition flex items-center space-x-1.5">
-            <span>Create Initiative</span>
+            <span>Create</span>
             <span>→</span>
           </button>
         </div>
@@ -1158,9 +1354,6 @@
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Target Pipeline</label>
           <select id="stage-modal-pipeline" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
-            <option value="corporate">Corporate Outreach</option>
-            <option value="ngo">NGO Implementation Partners</option>
-            <option value="grants">Grants & Fellowship</option>
           </select>
         </div>
 
@@ -1178,7 +1371,7 @@
             </div>
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">Win Probability (%)</label>
+            <label class="block font-semibold text-slate-700 mb-1">Likelihood (%)</label>
             <input type="number" id="stage-modal-probability" min="0" max="100" value="50" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-600" />
           </div>
         </div>
@@ -1186,10 +1379,27 @@
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Stage Type</label>
           <select id="stage-modal-type" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
-            <option value="open">Active Pipeline (Open Opportunity)</option>
-            <option value="won">Won (Partnership Secured / MoU Awarded)</option>
-            <option value="lost">Lost / Dropped / Inactive</option>
+            <option value="open">Active (conversation in progress)</option>
+            <option value="won">Partner onboarded / contribution received</option>
+            <option value="parked">Not now (revisit later)</option>
+            <option value="lost">Closed / declined</option>
           </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Column on "All pipelines"</label>
+            <select id="stage-modal-group" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Moves here automatically when</label>
+            <select id="stage-modal-milestone" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option value="">Never (moved by hand)</option>
+              <option value="meeting_held">A meeting is logged as Held</option>
+              <option value="first_contribution">First contribution lands here</option>
+              <option value="repeat_contribution">Second+ contribution lands here</option>
+            </select>
+          </div>
         </div>
 
         <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
@@ -1246,7 +1456,7 @@
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
         <div>
           <h3 class="font-bold text-sm text-slate-900">Schedule Follow-up / Task</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">Assign an actionable next step to a partner or initiative</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">Assign an actionable next step to a partner or partnership</p>
         </div>
         <button onclick="App.closeAddTaskModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
       </div>
@@ -1273,7 +1483,7 @@
         </div>
 
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Related Partner / Initiative (Optional)</label>
+          <label class="block font-semibold text-slate-700 mb-1">Related Partner / Partnership (Optional)</label>
           <select id="add-task-deal" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-teal-600 bg-white">
             <option value="">-- None / General Follow-up --</option>
           </select>
@@ -1299,7 +1509,7 @@
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
         <div>
-          <h3 class="font-bold text-sm text-slate-900">Add Partner Organization</h3>
+          <h3 class="font-bold text-sm text-slate-900">Add Organisation</h3>
           <p class="text-[11px] text-slate-500 mt-0.5">Register a company, CSR trust, or NGO partner</p>
         </div>
         <button onclick="App.closeAddCompanyModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
@@ -1342,7 +1552,7 @@
 
         <div class="flex justify-end space-x-2 pt-3 border-t border-slate-100">
           <button type="button" onclick="App.closeAddCompanyModal()" class="px-4 py-2 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition">Cancel</button>
-          <button type="submit" id="btn-save-company" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Add Partner Organization</button>
+          <button type="submit" id="btn-save-company" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg shadow-xs transition">Add Organisation</button>
         </div>
       </form>
     </div>
@@ -1380,9 +1590,9 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Attach to Existing Initiative (Optional)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Attach to Existing Partnership (Optional)</label>
             <select id="tracker-ingest-deal" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium bg-white">
-              <option value="">+ Auto-Create New Initiative</option>
+              <option value="">+ Auto-Create New Partnership</option>
             </select>
           </div>
         </div>
@@ -1472,7 +1682,7 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
         <div>
           <h3 class="font-bold text-sm text-slate-900">Compose / Send CRM Email</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">Threaded email logged directly on Partner Organization, Contact &amp; Initiative</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">Threaded email logged directly on Organisation, Contact &amp; Partnership</p>
         </div>
         <button onclick="App.closeComposeEmailModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
       </div>
@@ -1593,7 +1803,7 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
   <div id="modal-cmdk" class="hidden fixed inset-0 z-50 flex items-start justify-center pt-20 p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden text-xs">
       <div class="p-3 border-b flex items-center space-x-2">
-        <input id="cmdk-input" type="text" oninput="App.onCmdKInput(this.value)" placeholder="Search initiatives, contacts, partner organizations..." class="w-full text-sm focus:outline-none" />
+        <input id="cmdk-input" type="text" oninput="App.onCmdKInput(this.value)" placeholder="Search partnerships, contacts, organisations..." class="w-full text-sm focus:outline-none" />
         <kbd class="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">ESC</kbd>
       </div>
       <div id="cmdk-results" class="max-h-80 overflow-y-auto p-2"></div>
@@ -1625,7 +1835,5 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
     </button>
   </nav>
 
-  <script src="/js/api.js"></script>
-  <script src="/js/app.js"></script>
 </body>
 </html>
