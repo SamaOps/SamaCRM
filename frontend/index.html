@@ -232,7 +232,7 @@
             <span class="w-2 h-2 rounded-full bg-rose-500 inline-block mr-1"></span>
           </button>
 
-          <!-- Inbox & Emails (HubSpot-style Conversations) -->
+          <!-- Inbox & Emails (Sama CRM Conversations) -->
           <button onclick="App.navigate('emails')" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition" data-module="emails">
             <div class="flex items-center space-x-2.5">
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -516,7 +516,7 @@
           <div id="activities-content" class="flex-1 overflow-y-auto p-6 space-y-2.5"></div>
         </section>
 
-        <!-- EMAILS & CONVERSATIONS INBOX VIEW (HUBSPOT-STYLE) -->
+        <!-- EMAILS & CONVERSATIONS INBOX VIEW -->
         <section id="view-emails" class="module-view hidden flex-1 flex flex-col overflow-hidden bg-slate-50">
           <div class="border-b border-slate-200 px-6 py-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
             <div>
@@ -1524,13 +1524,13 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
     </div>
   </div>
 
-  <!-- MODAL: CONNECT GMAIL IMAP/SMTP & HUBSPOT-STYLE INBOUND WEBHOOK -->
+  <!-- MODAL: CONNECT GMAIL IMAP/SMTP & INBOUND WEBHOOK -->
   <div id="modal-email-connect" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 text-xs max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
         <div>
           <h3 class="font-bold text-sm text-slate-900">Connect Team Email &amp; Inbound Conversations</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">Two-way Gmail/Workspace sync (like HubSpot Personal Inbox) + Inbound Webhook Bridge</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">Two-way Google Workspace IMAP/SMTP sync and real-time inbound email routing</p>
         </div>
         <button onclick="App.closeEmailConnectModal()" class="text-slate-400 hover:text-slate-600 text-lg leading-none p-1 font-bold">×</button>
       </div>
@@ -1569,8 +1569,8 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
         </div>
 
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
-          <div class="font-semibold text-slate-800">Team Shared Inbound Address Webhook (like HubSpot Conversations Inbox)</div>
-          <p class="text-[11px] text-slate-500">Forward emails from <code class="bg-white px-1 py-0.5 rounded border">partnerships@thesama.in</code>, Resend, SendGrid, or a 10-line Google Apps Script straight into Sama CRM:</p>
+          <div class="font-semibold text-slate-800">Inbound Email Routing Webhook (Shared Team Inbox)</div>
+          <p class="text-[11px] text-slate-500">Route incoming partner inquiries from shared team mailboxes or email providers (Google Workspace, Resend, SendGrid) directly into Sama CRM:</p>
           <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-teal-800 select-all" id="ec-webhook-url">POST /api/emails/inbound-webhook</div>
         </div>
 

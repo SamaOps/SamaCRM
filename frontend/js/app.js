@@ -3376,7 +3376,7 @@ const App = {
   },
 
   // ========================================================
-  // HUBSPOT-STYLE EMAILS & INBOUND CONVERSATIONS MODULE
+  // SAMA CRM EMAILS & INBOUND CONVERSATIONS MODULE
   // ========================================================
   _escapeHtml(str) {
     return String(str || '')
@@ -3658,7 +3658,7 @@ const App = {
       );
     }
 
-    // Group into HubSpot-style conversation threads
+    // Group into unified conversation threads
     const threadMap = new Map();
     filtered.forEach(em => {
       const tid = em.thread_id || em.id;
