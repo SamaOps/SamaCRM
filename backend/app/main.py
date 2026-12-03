@@ -7,7 +7,6 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
-from .services.sheet_sync_service import maybe_auto_sync_sheet_in_background
 from . import models
 from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations, documents, emails, audits
 
@@ -15,7 +14,6 @@ from .routers import deals, contacts, companies, pipelines, activities, users, r
 async def lifespan(app: FastAPI):
     # Initialize DB schema and seed data on startup
     init_db()
-    maybe_auto_sync_sheet_in_background()
     yield
 
 app = FastAPI(
