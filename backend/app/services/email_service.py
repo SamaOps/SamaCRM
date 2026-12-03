@@ -7,9 +7,67 @@ import imaplib
 import json
 import re
 import smtplib
+import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+_EMAIL_SYNC_LOCK = threading.Lock()
+_LAST_EMAIL_SYNC_TS: Dict[str, float] = {}
+_EMAIL_SYNC_TTL_SECONDS = 300  # 5 minutes background auto-sync
+
+NOISE_SENDER_SUBSTRINGS = (
+    "noreply",
+    "no-reply",
+    "accounts.google.com",
+    "calendar-notification@google.com",
+    "drive-shares-dm-noreply",
+    "otter.ai",
+    "read.ai",
+    "notifications@",
+    "mailer-daemon",
+)
+
+NOISE_SUBJECT_PATTERNS = (
+    r"^invitation:\s*",
+    r"\bsecurity alert\b",
+    r"\bsalary credit\b",
+    r"\btemporary password\b",
+    r"\bpassword reset\b",
+    r"\bunable to record\b",
+    r"\bspreadsheet shared with you\b",
+    r"\bdashboard walk through\b",
+    r"\bweekly kickoff\b",
+    r"\bstudent-requests\b",
+    r"\brequest for (?:refurbished |donated |educational )?laptop\b",
+    r"\blaptop assistance for\b",
+    r"\bstudent\s+(?:developer|enquiry|request|laptop|class|grade)\b",
+)
+
+
+def is_noise_email(
+    from_email: str,
+    subject: str,
+    body_text: str = "",
+    ignore_patterns: Optional[List[str]] = None,
+) -> bool:
+    from_l = (from_email or "").strip().lower()
+    subj_l = (subject or "").strip().lower()
+    body_l = (body_text or "")[:400].lower()
+
+    if any(tok in from_l for tok in NOISE_SENDER_SUBSTRINGS):
+        return True
+    if any(re.search(pat, subj_l, flags=re.IGNORECASE) for pat in NOISE_SUBJECT_PATTERNS):
+        return True
+    if "reacted via gmail" in body_l or "invitation from google calendar" in body_l:
+        return True
+    if ignore_patterns:
+        for pat in ignore_patterns:
+            p = (pat or "").strip().lower()
+            if p and (p in from_l or p in subj_l):
+                return True
+    return False
 
 FREE_EMAIL_DOMAINS = {
     "gmail.com",
@@ -470,9 +528,12 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
 
     imported = 0
     scanned = 0
+    skipped_noise = 0
     # Load internal Sama team emails so team replies synced from shared/CC inboxes are classified as outbound
     team_rows = conn.execute("SELECT id, email FROM users WHERE email IS NOT NULL").fetchall()
     team_email_to_id = {r["email"].strip().lower(): r["id"] for r in team_rows if r["email"]}
+    ignore_rows = conn.execute("SELECT pattern FROM email_ignore_rules").fetchall()
+    ignore_patterns = [r["pattern"] for r in ignore_rows if r["pattern"]]
 
     mail = imaplib.IMAP4_SSL(imap_host, imap_port)
     try:
@@ -524,6 +585,10 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
                         sent_dt_str = None
 
                 body_text, body_html, attachments = _extract_body_and_attachments(msg)
+
+                if is_noise_email(from_addr, subject, body_text, ignore_patterns=ignore_patterns):
+                    skipped_noise += 1
+                    continue
 
                 res = upsert_email_record(
                     conn,
@@ -579,9 +644,54 @@ def sync_imap_for_account(conn, account: Dict[str, Any], limit: int = 20) -> Dic
             "UPDATE email_accounts SET last_synced_at = ? WHERE id = ?",
             (datetime.now(timezone.utc).isoformat(), account["id"]),
         )
-        return {"scanned": scanned, "imported": imported, "email": account["email_address"]}
+        return {
+            "scanned": scanned,
+            "imported": imported,
+            "skipped_noise": skipped_noise,
+            "email": account["email_address"],
+        }
     finally:
         try:
             mail.logout()
         except Exception:
             pass
+
+
+def maybe_auto_sync_emails_in_background(user_id: Optional[str] = None) -> None:
+    """
+    Runs IMAP sync in a background daemon thread at most once per 5 minutes
+    per connected mailbox so the CRM Inbox stays automatically up-to-date.
+    """
+    from ..database import get_db
+
+    key = user_id or "__all__"
+    now = time.time()
+    with _EMAIL_SYNC_LOCK:
+        if now - _LAST_EMAIL_SYNC_TS.get(key, 0.0) < _EMAIL_SYNC_TTL_SECONDS:
+            return
+        _LAST_EMAIL_SYNC_TS[key] = now
+
+    def _worker():
+        try:
+            with get_db() as conn:
+                if user_id:
+                    rows = conn.execute(
+                        "SELECT * FROM email_accounts WHERE user_id = ? AND is_active = ?",
+                        (user_id, True),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM email_accounts WHERE is_active = ?",
+                        (True,),
+                    ).fetchall()
+                for acc in rows:
+                    acc_dict = dict(acc)
+                    if acc_dict.get("app_password"):
+                        try:
+                            sync_imap_for_account(conn, acc_dict, limit=20)
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, daemon=True).start()

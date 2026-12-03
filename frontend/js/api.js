@@ -235,5 +235,14 @@ const API = {
   },
   linkEmail(emailId, data) {
     return this.req(`/emails/${emailId}/link`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+  ignoreEmailRule(data) {
+    return this.req('/emails/ignore', { method: 'POST', body: JSON.stringify(data) });
+  },
+  deleteEmail(emailId, thread = false) {
+    return this.req(`/emails/${emailId}?thread=${thread ? 1 : 0}`, { method: 'DELETE' });
+  },
+  createContactFromEmail(emailId, data = {}) {
+    return this.req(`/emails/${emailId}/create-contact`, { method: 'POST', body: JSON.stringify(data) });
   }
 };

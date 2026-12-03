@@ -3186,7 +3186,11 @@ const App = {
       subj.includes('dashboard walk through') ||
       subj.includes('weekly kickoff') ||
       subj.includes('temporary password') ||
-      subj.includes('password reset')
+      subj.includes('password reset') ||
+      subj.startsWith('invitation:') ||
+      subj.includes('salary credit') ||
+      snip.includes('reacted via gmail') ||
+      snip.includes('invitation from google calendar')
     ) {
       return true;
     }
@@ -3510,7 +3514,12 @@ const App = {
                 ${!head.company_id && !head.deal_id ? `<span class="px-2.5 py-0.5 bg-amber-50 text-amber-800 rounded-md text-[11px] font-semibold border border-amber-200">Unlinked Conversation</span>` : ''}
               </div>
             </div>
-            <button onclick="App.openComposeEmailModal({ dealId: '${head.deal_id || ''}', companyId: '${head.company_id || ''}', contactId: '${head.contact_id || ''}', threadId: '${activeThread.threadId}', inReplyTo: '${head.message_id || ''}', toEmail: '${this._escapeHtml(replyToAddr)}', subject: '${String(head.subject || '').replace(/'/g, "\\'")}' })" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl text-xs shadow-2xs transition shrink-0">Reply</button>
+            <div class="flex items-center space-x-2 shrink-0 flex-wrap gap-y-1">
+              ${!head.contact_id ? `<button onclick="App.createContactFromEmail('${head.id}')" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold rounded-xl text-xs transition">+ Add Contact</button>` : ''}
+              <button onclick="App.ignoreEmailSender('${this._escapeHtml(replyToAddr || head.from_email)}')" title="Ignore future emails from this sender" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition">Ignore Sender</button>
+              <button onclick="App.deleteEmailThread('${head.id}')" title="Remove thread from CRM Inbox" class="px-2.5 py-2 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 font-semibold rounded-xl text-xs transition">Hide</button>
+              <button onclick="App.openComposeEmailModal({ dealId: '${head.deal_id || ''}', companyId: '${head.company_id || ''}', contactId: '${head.contact_id || ''}', threadId: '${activeThread.threadId}', inReplyTo: '${head.message_id || ''}', toEmail: '${this._escapeHtml(replyToAddr)}', subject: '${String(head.subject || '').replace(/'/g, "\\'")}' })" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl text-xs shadow-2xs transition">Reply</button>
+            </div>
           </div>
 
           <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
@@ -3549,6 +3558,39 @@ const App = {
       this.showToast('Conversation linked to Initiative');
     } catch (e) {
       this.showToast(`Could not link conversation: ${e.message}`, null, true);
+    }
+  },
+
+  async createContactFromEmail(emailId) {
+    try {
+      const res = await API.createContactFromEmail(emailId, {});
+      this.showToast(`Added ${res.contact?.first_name || 'Contact'} to CRM & linked thread`);
+      await this.refreshData();
+    } catch (e) {
+      this.showToast(`Could not add contact: ${e.message}`, null, true);
+    }
+  },
+
+  async ignoreEmailSender(senderEmail) {
+    if (!senderEmail) return;
+    try {
+      await API.ignoreEmailRule({ pattern: senderEmail, rule_type: 'sender', delete_existing: true });
+      this.emails = await API.getEmails({ limit: 150 });
+      this.renderEmailsView();
+      this.showToast(`Ignored ${senderEmail} — removed from CRM Inbox`);
+    } catch (e) {
+      this.showToast(`Could not ignore sender: ${e.message}`, null, true);
+    }
+  },
+
+  async deleteEmailThread(emailId) {
+    try {
+      await API.deleteEmail(emailId, true);
+      this.emails = await API.getEmails({ limit: 150 });
+      this.renderEmailsView();
+      this.showToast('Thread removed from CRM Inbox');
+    } catch (e) {
+      this.showToast(`Could not hide thread: ${e.message}`, null, true);
     }
   },
 

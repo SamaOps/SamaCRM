@@ -5,8 +5,10 @@ import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
 from ..services.email_service import (
+    FREE_EMAIL_DOMAINS,
     extract_all_addrs,
     extract_email_addr,
+    maybe_auto_sync_emails_in_background,
     send_email_via_smtp,
     sync_imap_for_account,
     upsert_email_record,
@@ -90,6 +92,7 @@ def list_emails(
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
 ):
     actor = resolve_scoped_actor(x_user_id)
+    maybe_auto_sync_emails_in_background(actor["id"] if actor else None)
     with get_db() as conn:
         query = """
             SELECT e.*,
@@ -443,6 +446,7 @@ def link_email_to_crm(
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
 ):
     actor = resolve_scoped_actor(x_user_id)
+    maybe_auto_sync_emails_in_background(actor["id"] if actor else None)
     with get_db() as conn:
         row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
         if not row:
@@ -475,3 +479,140 @@ def link_email_to_crm(
         d["to_emails"] = _parse_json_list(d.get("to_emails"))
         d["cc_emails"] = _parse_json_list(d.get("cc_emails"))
         return d
+
+
+class EmailIgnoreRequest(BaseModel):
+    pattern: str
+    rule_type: Optional[str] = "sender"  # 'sender' or 'domain'
+    delete_existing: bool = True
+
+
+class EmailCreateContactRequest(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    company_name: Optional[str] = None
+    industry: Optional[str] = "Corporate CSR Partner"
+
+
+@router.post("/ignore")
+def ignore_email_sender_or_domain(
+    payload: EmailIgnoreRequest,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+):
+    actor = resolve_scoped_actor(x_user_id)
+    pat = (payload.pattern or "").strip().lower()
+    if not pat or len(pat) < 3:
+        raise HTTPException(status_code=400, detail="Valid sender or domain pattern required")
+    rule_id = f"eir_{uuid.uuid4().hex[:10]}"
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT id FROM email_ignore_rules WHERE LOWER(pattern) = ?", (pat,)
+        ).fetchone()
+        if not existing:
+            conn.execute(
+                "INSERT INTO email_ignore_rules (id, pattern, rule_type, created_by) VALUES (?, ?, ?, ?)",
+                (rule_id, pat, payload.rule_type or "sender", actor["id"] if actor else None),
+            )
+        removed = 0
+        if payload.delete_existing:
+            like = f"%{pat}%"
+            res = conn.execute(
+                "DELETE FROM emails WHERE LOWER(from_email) LIKE ? OR LOWER(subject) LIKE ?",
+                (like, like),
+            )
+            removed = getattr(res, "rowcount", 0) or 0
+    return {"status": "ignored", "pattern": pat, "removed": removed}
+
+
+@router.delete("/{email_id}")
+def delete_email_record(
+    email_id: str,
+    thread: int = 0,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+):
+    actor = resolve_scoped_actor(x_user_id)
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Email not found")
+        cur = dict(row)
+        if actor and actor["is_member"] and cur.get("owner_id") not in (None, actor["id"]):
+            raise HTTPException(status_code=403, detail="Access denied")
+        if thread and cur.get("thread_id"):
+            conn.execute("DELETE FROM emails WHERE thread_id = ?", (cur["thread_id"],))
+        else:
+            conn.execute("DELETE FROM emails WHERE id = ?", (email_id,))
+    return {"status": "deleted", "id": email_id}
+
+
+@router.post("/{email_id}/create-contact")
+def create_contact_from_email(
+    email_id: str,
+    payload: EmailCreateContactRequest,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+):
+    actor = resolve_scoped_actor(x_user_id)
+    owner_id = actor["id"] if actor else "u_ganesh"
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Email not found")
+        em = dict(row)
+
+        # Pick external prospect email (from_email if inbound, else first non-@thesama.in to_email)
+        to_list = _parse_json_list(em.get("to_emails"))
+        target_email = (em.get("from_email") or "").lower()
+        target_name = (em.get("from_name") or "").strip()
+        if target_email.endswith("@thesama.in"):
+            ext = next((a for a in to_list if a and not a.lower().endswith("@thesama.in")), "")
+            if ext:
+                target_email = ext.lower()
+                target_name = target_email.split("@")[0].replace(".", " ").title()
+
+        if not target_email or "@" not in target_email:
+            raise HTTPException(status_code=400, detail="No external prospect email address found on this message")
+
+        domain = target_email.split("@", 1)[1].lower()
+        company_id = em.get("company_id")
+
+        if not company_id and domain not in FREE_EMAIL_DOMAINS:
+            comp_row = conn.execute(
+                "SELECT id FROM companies WHERE LOWER(COALESCE(website, '')) LIKE ? LIMIT 1",
+                (f"%{domain}%",),
+            ).fetchone()
+            if comp_row:
+                company_id = comp_row["id"]
+            else:
+                comp_name = (payload.company_name or domain.split(".")[0].replace("-", " ").title()).strip()
+                company_id = f"c_{uuid.uuid4().hex[:6]}"
+                conn.execute(
+                    "INSERT INTO companies (id, name, website, industry, owner_id) VALUES (?, ?, ?, ?, ?)",
+                    (company_id, comp_name, f"https://{domain}", payload.industry or "Corporate CSR Partner", owner_id),
+                )
+
+        existing_ct = conn.execute(
+            "SELECT id, company_id FROM contacts WHERE LOWER(email) = ? LIMIT 1",
+            (target_email,),
+        ).fetchone()
+        if existing_ct:
+            contact_id = existing_ct["id"]
+            company_id = company_id or existing_ct["company_id"]
+        else:
+            raw_parts = (target_name or target_email.split("@")[0]).split()
+            first_name = (payload.first_name or (raw_parts[0] if raw_parts else "Prospect")).strip()
+            last_name = (payload.last_name or (" ".join(raw_parts[1:]) if len(raw_parts) > 1 else "")).strip()
+            contact_id = f"ct_{uuid.uuid4().hex[:6]}"
+            conn.execute(
+                """
+                INSERT INTO contacts (id, first_name, last_name, email, company_id, source, owner_id, status)
+                VALUES (?, ?, ?, ?, ?, 'Email Inbox', ?, 'Engaged')
+                """,
+                (contact_id, first_name, last_name, target_email, company_id, owner_id),
+            )
+
+        conn.execute(
+            "UPDATE emails SET contact_id = ?, company_id = COALESCE(company_id, ?) WHERE thread_id = ? OR LOWER(from_email) = ?",
+            (contact_id, company_id, em["thread_id"], target_email),
+        )
+        ct_row = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        return {"status": "linked", "contact": dict(ct_row), "company_id": company_id}

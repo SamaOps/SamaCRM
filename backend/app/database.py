@@ -233,6 +233,13 @@ def init_db():
                     sent_at TIMESTAMPTZ DEFAULT NOW(),
                     created_at TIMESTAMPTZ DEFAULT NOW()
                 );""",
+                """CREATE TABLE IF NOT EXISTS email_ignore_rules (
+                    id TEXT PRIMARY KEY,
+                    pattern TEXT NOT NULL UNIQUE,
+                    rule_type TEXT DEFAULT 'sender',
+                    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );""",
             ]:
                 try:
                     conn.execute(ddl)
@@ -476,6 +483,14 @@ def init_db():
             is_read BOOLEAN DEFAULT 0,
             has_attachments BOOLEAN DEFAULT 0,
             sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS email_ignore_rules (
+            id TEXT PRIMARY KEY,
+            pattern TEXT NOT NULL UNIQUE,
+            rule_type TEXT DEFAULT 'sender',
+            created_by TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         """)

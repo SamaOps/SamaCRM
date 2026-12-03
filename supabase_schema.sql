@@ -228,6 +228,14 @@ CREATE TABLE IF NOT EXISTS emails (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS email_ignore_rules (
+    id TEXT PRIMARY KEY,
+    pattern TEXT NOT NULL UNIQUE,
+    rule_type TEXT DEFAULT 'sender',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- ========================================================
 -- 2. Seed Real Sama Team & Outreach Pipelines (Fresh Start)
 -- ========================================================
