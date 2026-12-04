@@ -136,6 +136,15 @@ const API = {
   getContacts(search = '', ownerId = 'all', unreached = false) {
     return this.req(`/contacts?search=${encodeURIComponent(search)}&owner_id=${ownerId}&unreached=${unreached}`);
   },
+  getContactDuplicates() {
+    return this.req('/contacts/duplicates');
+  },
+  mergeContacts(keepId, mergeIds) {
+    return this.req('/contacts/merge', { method: 'POST', body: JSON.stringify({ keep_id: keepId, merge_ids: mergeIds }) });
+  },
+  keepContactsSeparate(keepId, otherIds) {
+    return this.req('/contacts/keep-separate', { method: 'POST', body: JSON.stringify({ keep_id: keepId, other_ids: otherIds }) });
+  },
   getContact(id) {
     return this.req(`/contacts/${id}`);
   },

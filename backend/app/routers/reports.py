@@ -345,9 +345,9 @@ def home_overview(x_user_id: Optional[str] = Header(default=None)):
         (f"""
             SELECT t.id, t.deal_id, t.occurred_at, t.outcome, t.note, t.sama_side, t.their_side, c.name AS company_name, d.owner_id
             FROM touchpoints t JOIN deals d ON d.id = t.deal_id LEFT JOIN companies c ON c.id = d.company_id
-            WHERE t.channel = 'Meeting' AND t.occurred_at >= ? {owner_clause}
+            WHERE t.channel = 'Meeting' AND t.occurred_at >= ? AND (t.date_unknown IS NULL OR t.date_unknown = ?) {owner_clause}
             ORDER BY t.occurred_at ASC LIMIT 25
-        """, [today] + owner_params),
+        """, [today, False] + owner_params),
         (f"""
             SELECT d.id, d.title, d.leadership_ask, d.owner_id, c.name AS company_name, s.name AS stage_name
             FROM deals d LEFT JOIN companies c ON c.id = d.company_id LEFT JOIN stages s ON s.id = d.stage_id

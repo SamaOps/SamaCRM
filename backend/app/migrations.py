@@ -417,11 +417,236 @@ def _m004_meeting_held_milestone(conn, dialect):
             taken.add(st["pipeline_id"])
 
 
+# ---------------------------------------------------------------- migration 5
+# Hardening for production. Nothing is deleted or rewritten: rules that existing data might not meet
+# are added for NEW writes only (Postgres "NOT VALID") and then checked; if old rows don't pass, the
+# rule stays in force for new data and the health check (backend/db_health_check.py) lists it.
+
+def _pg_try(conn, name, sql):
+    """Run one statement inside a savepoint; a failure is logged and skipped, never fatal."""
+    conn.execute(f"SAVEPOINT {name}")
+    try:
+        conn.execute(sql)
+        conn.execute(f"RELEASE SAVEPOINT {name}")
+        return True
+    except Exception as e:
+        conn.execute(f"ROLLBACK TO SAVEPOINT {name}")
+        conn.execute(f"RELEASE SAVEPOINT {name}")
+        logger.warning(f"migration 005: {name} skipped: {str(e).splitlines()[0]}")
+        return False
+
+
+def _pg_constraint(conn, table, name, definition):
+    """Add a constraint for new writes, then try to validate it against existing rows."""
+    exists = conn.execute("SELECT 1 FROM pg_constraint WHERE conname = ?", (name,)).fetchone()
+    if not exists and not _pg_try(conn, f"sp_{name}", f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID"):
+        return
+    _pg_try(conn, f"spv_{name}", f"ALTER TABLE {table} VALIDATE CONSTRAINT {name}")
+
+
+# Text columns that hold dates. They stay TEXT (the app reads them as 'YYYY-MM-DD' strings everywhere),
+# and the database now refuses anything that is not a real date.
+_DATE_COLUMNS = [
+    ("deals", "closing_date"), ("deals", "next_step_due"), ("deals", "first_contact_at"), ("deals", "last_activity_at"),
+    ("deals", "updated_at"), ("deals", "imported_at"), ("tasks", "due_at"), ("tasks", "reminder_at"),
+    ("contributions", "received_on"), ("contacts", "last_contacted"), ("sheet_rows", "imported_at"),
+]
+
+# Columns used to join or filter that had no index
+_INDEXES = [
+    ("idx_stages_pipeline", "stages", "pipeline_id"), ("idx_deals_contact", "deals", "contact_id"),
+    ("idx_companies_owner", "companies", "owner_id"), ("idx_contacts_owner", "contacts", "owner_id"),
+    ("idx_contributions_company", "contributions", "company_id"), ("idx_contributions_received", "contributions", "received_on"),
+    ("idx_touchpoints_user", "touchpoints", "user_id"), ("idx_touchpoints_occurred", "touchpoints", "occurred_at"),
+    ("idx_tasks_status_due", "tasks", "status, due_at"), ("idx_emails_deal", "emails", "deal_id"),
+    ("idx_emails_company", "emails", "company_id"), ("idx_emails_contact", "emails", "contact_id"),
+    ("idx_emails_owner", "emails", "owner_id"), ("idx_documents_deal", "documents", "deal_id"),
+    ("idx_documents_company", "documents", "company_id"), ("idx_documents_contact", "documents", "contact_id"),
+    ("idx_audit_at", "audit_log", "at"), ("idx_deals_last_activity", "deals", "last_activity_at"),
+]
+
+# Kept for compatibility, not used by the CRM; documented in the database itself (Postgres comments).
+_LEGACY = {
+    "TABLE calls": "Legacy (pre-2026 app). Not used by the CRM; calls are touchpoints.",
+    "TABLE notes": "Legacy. Not used by the CRM; notes are touchpoints with channel 'Note'.",
+    "TABLE templates": "Legacy. Not used by the CRM.",
+    "TABLE tracker_sync_log": "Used only by the SamaTracker sync (TRACKER_DATABASE_URL).",
+    "COLUMN deals.amount": "Legacy expected value. Contributions are recorded in the contributions table.",
+    "COLUMN deals.currency": "Legacy. See contributions.amount (INR).",
+    "COLUMN deals.probability": "Legacy. Derived from the stage; not used in reports.",
+    "COLUMN deals.tags": "Legacy. Programmes are in deals.programmes.",
+    "COLUMN deals.donation_type": "Derived label of contribution_types, kept for older integrations. Source of truth: contribution_types.",
+    "COLUMN deals.sheet_timeline": "Copy of the sheet's timeline text as imported. The timeline itself is the touchpoints table.",
+    "COLUMN documents.content_b64": "Avoid for new uploads: store files in Supabase Storage and keep only file_url here.",
+}
+
+
+_SERVER_POLICY = "sama_crm_server_only"
+_SERVER_ONLY = "current_user NOT IN ('anon', 'authenticated')"
+_EXPECTED_RULES = len(_DATE_COLUMNS) + 6 + 3   # date checks + other checks + foreign keys added by migration 005
+
+
+def _m005_production_hardening(conn, dialect):
+    tables = [r["name"] for r in conn.execute(
+        "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+        if dialect == "pg" else "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+
+    # 1. Indexes (both databases)
+    for name, table, cols in _INDEXES:
+        if table in tables:
+            if dialect == "pg":
+                _pg_try(conn, f"sp_{name}", f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({cols})")
+            else:
+                conn.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({cols})")
+
+    if dialect != "pg":
+        # SQLite (local development) cannot add constraints to existing tables; the app validates instead.
+        return
+
+    # 2. Dates must be real dates (YYYY-MM-DD, optionally followed by a time)
+    for table, col in _DATE_COLUMNS:
+        if table in tables:
+            _pg_constraint(conn, table, f"ck_{table}_{col}_date",
+                           f"CHECK ({col} IS NULL OR {col} = '' OR ({col} ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}' AND LEFT({col}, 10)::date IS NOT NULL))")
+
+    # 3. Rules the app already follows, now guaranteed by the database
+    _pg_constraint(conn, "touchpoints", "ck_touchpoints_occurred_at", "CHECK (occurred_at IS NOT NULL)")
+    _pg_constraint(conn, "contributions", "ck_contributions_non_negative",
+                   "CHECK (COALESCE(quantity, 0) >= 0 AND COALESCE(amount, 0) >= 0 AND COALESCE(volunteer_hours, 0) >= 0)")
+    _pg_constraint(conn, "deals", "ck_deals_title_not_blank", "CHECK (LENGTH(TRIM(title)) > 0)")
+    _pg_constraint(conn, "companies", "ck_companies_name_not_blank", "CHECK (LENGTH(TRIM(name)) > 0)")
+    _pg_constraint(conn, "users", "ck_users_role", "CHECK (role IN ('Admin', 'Member'))")
+    _pg_constraint(conn, "lookups", "ck_lookups_value_not_blank", "CHECK (LENGTH(TRIM(value)) > 0)")
+    # sheet rows belong to their record / organisation
+    _pg_constraint(conn, "sheet_rows", "fk_sheet_rows_deal", "FOREIGN KEY (deal_id) REFERENCES deals(id) ON DELETE CASCADE")
+    _pg_constraint(conn, "sheet_rows", "fk_sheet_rows_company", "FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL")
+    _pg_constraint(conn, "audit_log", "fk_audit_log_user", "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL")
+    # One organisation per name (case and spaces ignored). Skipped, and reported by the health check,
+    # if the database already has duplicates; merge them first.
+    _pg_try(conn, "sp_uq_companies_name", "CREATE UNIQUE INDEX IF NOT EXISTS uq_companies_name ON companies (LOWER(TRIM(name)))")
+
+    # 4. Row-level security. Supabase's public REST API (anon / authenticated keys) can no longer read or write
+    #    any table. The CRM's server connection is the table owner, which RLS does not restrict, so the app
+    #    is unaffected. Only tables this connection owns are changed, and only if it can bypass RLS.
+    me = conn.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user").fetchone()
+    can_bypass = bool(me and (me["rolsuper"] or me["rolbypassrls"]))
+    owned = {r["relname"] for r in conn.execute(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relkind = 'r' AND pg_get_userbyid(c.relowner) = current_user").fetchall()}
+    # Every server-side role keeps full access through one explicit policy; only Supabase's public API roles
+    # (anon = no login, authenticated = Supabase Auth users) are refused. The CRM does not use either.
+    have_policy = {r["tablename"] for r in conn.execute(
+        "SELECT tablename FROM pg_policies WHERE schemaname = 'public' AND policyname = ?", (_SERVER_POLICY,)).fetchall()}
+    for t in tables:
+        if t in owned or can_bypass:
+            if t not in have_policy:
+                _pg_try(conn, f"sp_pol_{t}",
+                        f"CREATE POLICY {_SERVER_POLICY} ON {t} AS PERMISSIVE FOR ALL TO PUBLIC "
+                        f"USING ({_SERVER_ONLY}) WITH CHECK ({_SERVER_ONLY})")
+            _pg_try(conn, f"sp_rls_{t}", f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY")
+
+    # 5. Document legacy tables / columns in the database (no data removed)
+    for target, text in _LEGACY.items():
+        kind, obj = target.split(" ", 1)
+        tbl = obj.split(".")[0]
+        if tbl in tables:
+            _pg_try(conn, f"sp_c_{obj.replace('.', '_')}", "COMMENT ON " + kind + " " + obj + " IS '" + text.replace("'", "''") + "'")
+
+
+
+def retry_pending_rules(conn, dialect):
+    """At start-up: finish migration 005 where it could not complete before, e.g. older rows broke a rule
+    (fixed since) or the database user did not own the tables (owner connection used since).
+    Costs one query when nothing is pending."""
+    if dialect != "pg":
+        return
+    row = conn.execute("""
+        SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = '005_production_hardening') AS applied,
+               (SELECT COUNT(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND NOT convalidated
+                  AND (conname LIKE 'ck\\_%' OR conname LIKE 'fk\\_%')) AS not_validated,
+               (SELECT COUNT(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+                  AND (conname LIKE 'ck\\_%' OR conname LIKE 'fk\\_%')) AS rules,
+               EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'uq_companies_name') AS uq,
+               (SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+                    AND pg_get_userbyid(c.relowner) = current_user) AS owned_without_rls,
+               (SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind = 'r' AND pg_get_userbyid(c.relowner) = current_user) AS owned,
+               (SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind = 'r' AND pg_get_userbyid(c.relowner) = current_user
+                    AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                                    AND p.policyname = 'sama_crm_server_only')) AS owned_without_policy
+    """).fetchone()
+    if not row or not row["applied"]:
+        return
+    if not row["owned"]:
+        return   # this connection cannot change the tables; the health check explains what to do
+    if row["rules"] < _EXPECTED_RULES or row["owned_without_rls"] or row["owned_without_policy"]:
+        _m005_production_hardening(conn, dialect)   # idempotent: adds only what is missing
+        return
+    if row["not_validated"] or not row["uq"]:
+        for r in conn.execute("""SELECT conrelid::regclass::text AS tbl, conname FROM pg_constraint
+                                 WHERE connamespace = 'public'::regnamespace AND NOT convalidated
+                                   AND (conname LIKE 'ck\\_%' OR conname LIKE 'fk\\_%')""").fetchall():
+            _pg_try(conn, f"spr_{r['conname']}", f"ALTER TABLE {r['tbl']} VALIDATE CONSTRAINT {r['conname']}")
+        if not row["uq"]:
+            _pg_try(conn, "spr_uq_companies_name", "CREATE UNIQUE INDEX IF NOT EXISTS uq_companies_name ON companies (LOWER(TRIM(name)))")
+
+
+
+# ---------------------------------------------------------------- migration 6
+_CONTACT_EMAIL_RULE = ("CREATE UNIQUE INDEX IF NOT EXISTS uq_contacts_email ON contacts (LOWER(TRIM(email))) "
+                       "WHERE email IS NOT NULL AND TRIM(email) <> ''")
+
+
+def _ensure_contact_email_rule(conn, dialect) -> bool:
+    """One contact per email address (blank emails allowed). If contacts still share an email, the rule waits:
+    merge them in Contacts → Review duplicates and it is added at the next start-up."""
+    if dialect == "pg":
+        exists = conn.execute("SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'uq_contacts_email'").fetchone()
+        if exists:
+            return True
+        owns = conn.execute("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' "
+                            "AND c.relname = 'contacts' AND pg_get_userbyid(c.relowner) = current_user").fetchone()
+        dup = conn.execute("SELECT 1 FROM contacts WHERE email IS NOT NULL AND TRIM(email) <> '' "
+                           "GROUP BY LOWER(TRIM(email)) HAVING COUNT(*) > 1 LIMIT 1").fetchone()
+        if not owns or dup:
+            return False   # the health check explains why (owner connection needed / duplicates to merge)
+        return _pg_try(conn, "sp_uq_contacts_email", _CONTACT_EMAIL_RULE)
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'uq_contacts_email'").fetchone()
+    if exists:
+        return True
+    dup = conn.execute("SELECT 1 FROM contacts WHERE email IS NOT NULL AND TRIM(email) <> '' "
+                       "GROUP BY LOWER(TRIM(email)) HAVING COUNT(*) > 1 LIMIT 1").fetchone()
+    if dup:
+        logger.warning("migration 006: contacts share an email; one-contact-per-email waits until they are merged")
+        return False
+    conn.execute(_CONTACT_EMAIL_RULE)
+    return True
+
+
+def _m006_unique_contact_email(conn, dialect):
+    _ensure_contact_email_rule(conn, dialect)
+
+
+# ---------------------------------------------------------------- migration 7
+def _m007_undated_meetings(conn, dialect):
+    """Meetings the sheet lists without a date are kept on their records but flagged, so date-based
+    reports don't count them on a made-up day. The next sheet import sets the flag on existing rows."""
+    _add_columns(conn, dialect, "touchpoints", [("date_unknown", "BOOLEAN DEFAULT 0", "BOOLEAN DEFAULT FALSE")])
+    if dialect == "pg":
+        _pg_try(conn, "sp_cmt_date_unknown", "COMMENT ON COLUMN touchpoints.date_unknown IS "
+                "'TRUE when the source gave no date: shown as \"date not recorded\" and left out of date-based reports.'")
+
+
 MIGRATIONS = [
     ("001_ngo_partnership_model", _m001_ngo_model),
     ("002_dynamic_lookups_and_lossless_sheets", _m002_dynamic_and_lossless),
     ("003_canonical_outreach_channels", _m003_canonical_channels),
     ("004_meeting_held_milestone", _m004_meeting_held_milestone),
+    ("005_production_hardening", _m005_production_hardening),
+    ("006_unique_contact_email", _m006_unique_contact_email),
+    ("007_undated_meetings", _m007_undated_meetings),
 ]
 
 
@@ -443,6 +668,7 @@ def run_migrations(conn, dialect):
             )
         """)
     applied = {r["version"] for r in conn.execute("SELECT version FROM schema_migrations").fetchall()}
+    pending_versions = [v for v, _ in MIGRATIONS if v not in applied]
     for version, fn in MIGRATIONS:
         if version in applied:
             continue
@@ -451,3 +677,6 @@ def run_migrations(conn, dialect):
         conn.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))
         if dialect == "sqlite":
             conn.commit()
+    if not pending_versions:
+        retry_pending_rules(conn, dialect)
+        _ensure_contact_email_rule(conn, dialect)   # one cheap check; adds the rule once duplicates are merged

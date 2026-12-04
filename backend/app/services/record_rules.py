@@ -62,3 +62,42 @@ def contribution_types_for(conn, *texts: str) -> List[str]:
     from .partnership_service import normalize_types, infer_contribution_types
     named = normalize_types(conn, [t for t in texts[:1] if t]) if texts and texts[0] else []
     return named or infer_contribution_types(conn, *[t for t in texts if t])
+
+
+def find_company(conn, name: str):
+    """The organisation with this name, ignoring case and surrounding spaces. This is the same rule as the
+    database's unique index uq_companies_name (LOWER(TRIM(name)))."""
+    clean = " ".join((name or "").split())
+    if not clean:
+        return None
+    return conn.execute("SELECT * FROM companies WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))", (clean,)).fetchone()
+
+
+def find_or_create_company(conn, name: str, owner_id: Optional[str] = None, **fields) -> str:
+    """Id of the organisation with this name; creates it (with the given fields) if there is none."""
+    import uuid
+    clean = " ".join((name or "").split())
+    if not clean:
+        raise ValueError("Organisation name is required")
+    found = find_company(conn, clean)
+    if found:
+        return found["id"]
+    cid = f"c_{uuid.uuid4().hex[:8]}"
+    cols = {"id": cid, "name": clean, "owner_id": owner_id, **{k: v for k, v in fields.items() if v is not None}}
+    conn.execute(f"INSERT INTO companies ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", tuple(cols.values()))
+    return cid
+
+
+def clean_email(email: Optional[str]) -> Optional[str]:
+    e = (email or "").strip().lower()
+    return e or None
+
+
+def find_contact_by_email(conn, email: Optional[str], exclude_id: Optional[str] = None):
+    """The contact that already has this email (case and spaces ignored). The database allows one per email."""
+    e = clean_email(email)
+    if not e:
+        return None
+    if exclude_id:
+        return conn.execute("SELECT * FROM contacts WHERE LOWER(TRIM(email)) = ? AND id != ?", (e, exclude_id)).fetchone()
+    return conn.execute("SELECT * FROM contacts WHERE LOWER(TRIM(email)) = ?", (e,)).fetchone()

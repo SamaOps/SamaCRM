@@ -90,7 +90,8 @@ def delete_pipeline(pipeline_id: str, x_user_id: Optional[str] = Header(default=
 
 @router.post("/stages")
 def create_stage(payload: StageCreate, x_user_id: Optional[str] = Header(default=None)):
-    require_admin(resolve_scoped_actor(x_user_id))
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
     with get_db() as conn:
         # Check pipeline exists
         pipe = conn.execute("SELECT id FROM pipelines WHERE id = ?", (payload.pipeline_id,)).fetchone()
@@ -119,11 +120,14 @@ def create_stage(payload: StageCreate, x_user_id: Optional[str] = Header(default
         """, (stage_id, payload.pipeline_id, payload.name.strip(), color, probability, order, stage_type, master_group, milestone))
 
         new_stage = conn.execute("SELECT * FROM stages WHERE id = ?", (stage_id,)).fetchone()
+        record_audit(conn, entity="settings", entity_id=stage_id, action="Stage created",
+                     diff={"pipeline": payload.pipeline_id, "name": payload.name.strip(), "type": stage_type}, user_id=actor["id"])
         return dict(new_stage)
 
 @router.patch("/stages/{stage_id}")
 def update_stage(stage_id: str, payload: StageUpdate, x_user_id: Optional[str] = Header(default=None)):
-    require_admin(resolve_scoped_actor(x_user_id))
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
     with get_db() as conn:
         existing = conn.execute("SELECT * FROM stages WHERE id = ?", (stage_id,)).fetchone()
         if not existing:
@@ -160,13 +164,16 @@ def update_stage(stage_id: str, payload: StageUpdate, x_user_id: Optional[str] =
         if updates:
             params.append(stage_id)
             conn.execute(f"UPDATE stages SET {', '.join(updates)} WHERE id = ?", params)
+            record_audit(conn, entity="settings", entity_id=stage_id, action="Stage updated",
+                         diff={u.split(" = ")[0]: v for u, v in zip(updates, params)}, user_id=actor["id"])
 
         updated = conn.execute("SELECT * FROM stages WHERE id = ?", (stage_id,)).fetchone()
         return dict(updated)
 
 @router.delete("/stages/{stage_id}")
 def delete_stage(stage_id: str, x_user_id: Optional[str] = Header(default=None)):
-    require_admin(resolve_scoped_actor(x_user_id))
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
     with get_db() as conn:
         existing = conn.execute("SELECT * FROM stages WHERE id = ?", (stage_id,)).fetchone()
         if not existing:
@@ -180,4 +187,6 @@ def delete_stage(stage_id: str, x_user_id: Optional[str] = Header(default=None))
             )
 
         conn.execute("DELETE FROM stages WHERE id = ?", (stage_id,))
+        record_audit(conn, entity="settings", entity_id=stage_id, action="Stage deleted",
+                     diff={"name": existing["name"], "pipeline": existing["pipeline_id"]}, user_id=actor["id"])
         return {"id": stage_id, "status": "deleted"}

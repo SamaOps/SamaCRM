@@ -228,8 +228,19 @@ contribution types, programmes, next step + task, the dated timeline (follow-ups
 team-chat updates), meetings, upcoming meetings as tasks, contributions where the sheet records a
 handover count, and the Summary tab's "decisions needed from leadership".
 
-It is safe to re-run. Records are matched by organisation; anything the team edited in the CRM
-after the last import keeps its changes (the sheet only fills blanks and adds new timeline entries).
+It is safe to re-run. Records are matched by organisation (including records from the old sheet
+sync, which are reused rather than duplicated); anything the team edited in the CRM after the last
+import keeps its changes (the sheet only fills blanks and adds new timeline entries). Two things
+refresh on every record either way:
+
+- **Dates are facts**: the latest touch (sheet, tracker or CRM, whichever is newest) and the
+  earliest first outreach win.
+- **The sheet's own copies** ("Stage in sheet", "Meetings & calls held", "Contacts as written",
+  the timeline text) always show what the sheet says now.
+
+Meetings the sheet lists **without a date** stay on their records, shown as "Date not recorded",
+and are left out of date-based Reports (the Meetings held card notes how many). Re-run the import
+once after deploying migration 007 so existing undated meetings get marked.
 
 ## Security
 
@@ -247,6 +258,56 @@ Required in production: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`. Se
 Schema changes are versioned migrations in `backend/app/migrations.py`; they run automatically on
 start (SQLite and Postgres) and are recorded in `schema_migrations`. The `deals` table name is kept
 for compatibility; it stores partnership / application records.
+
+**Protections (migration 005, Postgres / Supabase).** Nothing is deleted or rewritten by it.
+- **Row-level security** on every table, with one policy (`sama_crm_server_only`) that refuses only
+  Supabase's public API roles (`anon`, `authenticated`). The CRM's server connection keeps full access;
+  the public "anon" key can no longer read or change CRM data through Supabase's REST API.
+- **Rules the database enforces:** every date column holds a real date (`YYYY-MM-DD`, optionally with a
+  time); activity always has a date; contribution quantity / amount / hours are never negative; titles,
+  organisation names and list values are never blank; roles are Admin or Member; original sheet rows
+  belong to their record (deleted with it).
+- **One organisation per name** (case and surrounding spaces ignored). Every place that creates an
+  organisation (forms, import, email capture, integrations) reuses an existing one with the same name;
+  creating or renaming to a taken name gives a clear message.
+- **Indexes** on every column used to join or filter.
+- **Legacy tables/columns** (`calls`, `notes`, `templates`, `deals.amount`, `deals.tags`…) are kept and
+  labelled in the database as not used; nothing is dropped.
+- If existing rows break a rule, the rule still applies to new data and the health check lists the rows
+  to fix; after fixing them, the next start-up completes the rule. If the database user in `DATABASE_URL`
+  does not own the tables, start the backend once with the owner's connection (Supabase: `postgres`).
+
+**One contact per email** (case and spaces ignored; blank emails allowed). Every place that adds people
+(forms, sheet import, email capture, SamaTracker sync) reuses the contact that already has the address,
+and adding or editing a contact to a taken address gives a clear message. Existing duplicates are
+resolved by an admin in **Contacts → Review duplicates** (the banner appears when there are any):
+- **Merge** (same person): pick who to keep; their partnership records, calls / meetings / notes,
+  tasks, emails and documents from the other copies move onto that contact, blank fields (phone, title,
+  organisation…) are filled from them, notes are combined, then the copies are removed. Nothing is lost.
+- **Different people** (e.g. a shared `csr@` inbox): the address stays on the chosen contact; the others
+  keep it in their notes.
+- *Merge all with the same name* handles the obvious cases at once; groups with different names are
+  always left for a person to decide. Every action is in the audit log.
+The database rule (`uq_contacts_email`) is added automatically at the next start-up once no duplicates remain.
+
+**Deleting:** a record takes its own history with it (timeline, meetings, tasks, contributions, sheet
+rows); deleting a contact keeps calls / meetings on their partnership records (the person is unlinked).
+Every change to records, contacts, organisations, contributions, stages, lists and the team is in the
+audit log.
+
+**Health check (read-only):** `cd backend && python3 db_health_check.py` reports row counts, sheet coverage,
+integrity, duplicates, date formats, values outside the Settings lists, completeness, row-level
+security and whether every rule is fully in place. It opens the database read-only.
+
+**Accuracy check against the sheets (read-only):**
+`cd backend && python3 data_accuracy_check.py "<consolidated view .xlsx>" "<owner tracker .xlsx>"` compares every row
+of both sheets with the CRM field by field (organisations, records, owners, stages / temperature, contacts, emails,
+phones, dates, status, next steps, channels, priorities, meetings, leadership asks) and lists every difference.
+Values the team has changed in the CRM since the import are counted separately from real gaps; it also lists
+where the two sheets disagree with each other and meetings that have no date in the sheet.
+
+**Backups:** turn on daily backups / point-in-time recovery in the Supabase project
+(Project settings → Database → Backups). This cannot be set from the app.
 
 ## Speed
 

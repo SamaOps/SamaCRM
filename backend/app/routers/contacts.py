@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Header
 from typing import List, Optional
+from pydantic import BaseModel
 import json
 import uuid
 from ..database import get_db, resolve_scoped_actor
@@ -33,12 +34,73 @@ def list_contacts(search: Optional[str] = None, owner_id: Optional[str] = None, 
         query += " ORDER BY ct.created_at DESC"
         return conn.execute(query, params).fetchall()
 
+class MergeIn(BaseModel):
+    keep_id: str
+    merge_ids: List[str]
+
+
+class SeparateIn(BaseModel):
+    keep_id: str          # the contact who keeps the email address
+    other_ids: List[str]  # the other people; the address goes into their notes
+
+
+def _require_admin(x_user_id):
+    from ..security import require_admin
+    actor = resolve_scoped_actor(x_user_id)
+    require_admin(actor)
+    return actor
+
+
+@router.get("/duplicates")
+def list_duplicates(x_user_id: Optional[str] = Header(default=None)):
+    """Contacts that share an email address, with what is linked to each (admins)."""
+    _require_admin(x_user_id)
+    from ..services.contact_merge import duplicate_groups
+    with get_db() as conn:
+        return {"groups": duplicate_groups(conn)}
+
+
+@router.post("/merge")
+def merge(payload: MergeIn, x_user_id: Optional[str] = Header(default=None)):
+    """Same person stored more than once: keep one contact, move everything from the others onto it."""
+    actor = _require_admin(x_user_id)
+    from ..services.contact_merge import merge_contacts
+    with get_db() as conn:
+        try:
+            result = merge_contacts(conn, payload.keep_id, payload.merge_ids)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        record_audit(conn, entity="contact", entity_id=payload.keep_id, action="Contacts merged",
+                     diff={"merged": result["merged"], "names": result["names"], "moved": result["moved"]}, user_id=actor["id"])
+        return result
+
+
+@router.post("/keep-separate")
+def separate(payload: SeparateIn, x_user_id: Optional[str] = Header(default=None)):
+    """Different people sharing one address (e.g. a team inbox): the address stays on one contact."""
+    actor = _require_admin(x_user_id)
+    from ..services.contact_merge import keep_separate
+    with get_db() as conn:
+        try:
+            result = keep_separate(conn, payload.keep_id, payload.other_ids)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        record_audit(conn, entity="contact", entity_id=payload.keep_id, action="Shared email kept on one contact",
+                     diff=result, user_id=actor["id"])
+        return result
+
+
 @router.get("/{contact_id}")
-def get_contact(contact_id: str):
+def get_contact(contact_id: str, x_user_id: Optional[str] = Header(default=None)):
+    actor = resolve_scoped_actor(x_user_id)
     with get_db() as conn:
         ct = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
         if not ct:
             raise HTTPException(status_code=404, detail="Contact not found")
+        if not _can_edit_contact(conn, actor, ct):   # Members only see the contacts they work with
+            raise HTTPException(status_code=403, detail="Access restricted to your own contacts")
         # Fetch related deals
         deals = conn.execute("SELECT * FROM deals WHERE contact_id = ?", (contact_id,)).fetchall()
         touches = conn.execute("SELECT * FROM touchpoints WHERE contact_id = ? ORDER BY occurred_at DESC", (contact_id,)).fetchall()
@@ -50,8 +112,10 @@ def create_contact(payload: ContactCreate, x_user_id: Optional[str] = Header(def
     effective_owner = actor["id"] if (actor and actor["is_member"]) else (payload.owner_id or (actor["id"] if actor else None))
     with get_db() as conn:
         # Duplicate detection
+        from ..services.record_rules import clean_email, find_contact_by_email
+        payload.email = clean_email(payload.email)
         if payload.email:
-            existing = conn.execute("SELECT id, first_name, last_name FROM contacts WHERE email = ?", (payload.email,)).fetchone()
+            existing = find_contact_by_email(conn, payload.email)
             if existing:
                 raise HTTPException(status_code=409, detail=f"A contact with email '{payload.email}' already exists: {existing['first_name']} {existing['last_name']}")
 
@@ -60,13 +124,8 @@ def create_contact(payload: ContactCreate, x_user_id: Optional[str] = Header(def
             # Check if company_id is an existing ID or name
             comp_exists = conn.execute("SELECT id FROM companies WHERE id = ?", (company_id,)).fetchone()
             if not comp_exists:
-                name_match = conn.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (company_id,)).fetchone()
-                if name_match:
-                    company_id = name_match["id"]
-                else:
-                    new_cid = f"c_{uuid.uuid4().hex[:6]}"
-                    conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (new_cid, company_id, effective_owner))
-                    company_id = new_cid
+                from ..services.record_rules import find_or_create_company
+                company_id = find_or_create_company(conn, company_id, effective_owner)
 
         ct_id = f"ct_{uuid.uuid4().hex[:6]}"
         conn.execute("""
@@ -103,10 +162,12 @@ def update_contact(contact_id: str, payload: ContactPatch, x_user_id: Optional[s
         if "first_name" in updates and not (updates["first_name"] or "").strip():
             raise HTTPException(status_code=400, detail="First name is required")
         if updates.get("email"):
-            updates["email"] = updates["email"].strip().lower()
-            dup = conn.execute("SELECT id FROM contacts WHERE LOWER(email) = ? AND id != ?", (updates["email"], contact_id)).fetchone()
+            from ..services.record_rules import clean_email, find_contact_by_email
+            updates["email"] = clean_email(updates["email"])
+            dup = find_contact_by_email(conn, updates["email"], exclude_id=contact_id)
             if dup:
-                raise HTTPException(status_code=409, detail="Another contact already has this email")
+                raise HTTPException(status_code=409, detail=f"{dup['first_name']} {dup.get('last_name') or ''}".strip()
+                                    + " already has this email. To combine them, use Contacts → Review duplicates.")
         if not updates:
             return {"status": "no_change"}
         conn.execute(f"UPDATE contacts SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?", list(updates.values()) + [contact_id])
@@ -124,6 +185,10 @@ def delete_contact(contact_id: str, x_user_id: Optional[str] = Header(default=No
         if not _can_edit_contact(conn, actor, ct):
             raise HTTPException(status_code=403, detail="You can only delete contacts you work with")
         conn.execute("UPDATE deals SET contact_id = NULL WHERE contact_id = ?", (contact_id,))
+        # Calls / meetings logged on a partnership stay on that record (only the person is unlinked);
+        # activity that belonged only to this contact, and their tasks, go with the contact.
+        conn.execute("UPDATE touchpoints SET contact_id = NULL WHERE contact_id = ? AND deal_id IS NOT NULL", (contact_id,))
+        conn.execute("DELETE FROM tasks WHERE related_type = 'contact' AND related_id = ?", (contact_id,))
         conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
         record_audit(conn, entity="contact", entity_id=contact_id, action="Contact deleted",
                      diff={"name": f"{ct['first_name']} {ct.get('last_name') or ''}".strip()}, user_id=actor["id"] if actor else None)

@@ -2187,7 +2187,7 @@ const App = {
 
   renderTouchpointCardHtml(tp) {
     const rawNote = String(tp.note || tp.summary || '').trim();
-    const formattedTs = this._formatDateTimeIST(tp.occurred_at || tp.timestamp);
+    const formattedTs = tp.date_unknown ? 'Date not recorded' : this._formatDateTimeIST(tp.occurred_at || tp.timestamp);
 
     const sectionLabels = [
       'Status:', 'First contact:', 'Follow-ups:', 'Tracker:', 'WhatsApp group:', 'Note:'
@@ -2411,6 +2411,7 @@ const App = {
   renderContacts() {
     const tbody = document.getElementById('contacts-tbody');
     if (!tbody) return;
+    this.loadDuplicateBanner();
     const isMember = this.currentUser && this.currentUser.role === 'Member';
     const searchQ = (document.getElementById('contacts-search-input')?.value || '').trim().toLowerCase();
     const ownerFilterVal = document.getElementById('contacts-owner-filter')?.value || 'all';
@@ -2484,6 +2485,143 @@ const App = {
         </tr>
       `;
     }).join('');
+  },
+
+  // ---- Duplicate contacts (admins) ------------------------------------------------------------
+  async loadDuplicateBanner(force = false) {
+    const banner = document.getElementById('dup-banner');
+    if (!banner) return;
+    const isAdmin = this.currentUser && this.currentUser.role === 'Admin';
+    if (!isAdmin) { banner.classList.add('hidden'); return; }
+    if (!force && this._dupLoadedAt && Date.now() - this._dupLoadedAt < 60000) return this._paintDupBanner();
+    try {
+      const res = await API.getContactDuplicates();
+      this.dupGroups = res.groups || [];
+      this._dupLoadedAt = Date.now();
+    } catch (e) { this.dupGroups = []; }
+    this._paintDupBanner();
+  },
+
+  _paintDupBanner() {
+    const banner = document.getElementById('dup-banner');
+    const groups = this.dupGroups || [];
+    banner?.classList.toggle('hidden', !groups.length);
+    banner?.classList.toggle('flex', !!groups.length);
+    const people = groups.reduce((a, g) => a + g.contacts.length, 0);
+    const t = document.getElementById('dup-banner-text');
+    if (t) t.textContent = `${groups.length} email address${groups.length === 1 ? ' is' : 'es are'} used by more than one contact (${people} contacts). Merge them so each person's history is in one place.`;
+  },
+
+  async openDuplicatesModal() {
+    await this.loadDuplicateBanner(true);
+    document.getElementById('modal-duplicates')?.classList.remove('hidden');
+    this.renderDuplicateGroups();
+  },
+
+  closeDuplicatesModal() {
+    document.getElementById('modal-duplicates')?.classList.add('hidden');
+  },
+
+  renderDuplicateGroups() {
+    const box = document.getElementById('dup-list');
+    if (!box) return;
+    const groups = this.dupGroups || [];
+    const esc = (v) => this._escapeHtml(v || '');
+    const sameName = groups.filter(g => g.same_name).length;
+    const all = document.getElementById('dup-merge-all');
+    if (all) { all.classList.toggle('hidden', !sameName); all.textContent = `Merge all ${sameName} with the same name`; delete all.dataset.armed; }
+    const foot = document.getElementById('dup-footer');
+    if (foot) foot.textContent = groups.length ? `${groups.length} group${groups.length === 1 ? '' : 's'} to review` : '';
+    if (!groups.length) {
+      box.innerHTML = '<div class="py-10 text-center text-slate-500">No duplicates left. Each email belongs to one contact.</div>';
+      return;
+    }
+    this._dupChoice = this._dupChoice || {};
+    box.innerHTML = groups.map((g, gi) => {
+      const choice = this._dupChoice[g.email] || g.suggested_keep_id;
+      return `<div class="border ${g.same_name ? 'border-slate-200' : 'border-amber-300 bg-amber-50/40'} rounded-xl p-3">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="font-semibold text-slate-900">${esc(g.email)}</div>
+          ${g.same_name ? '<span class="text-[10px] text-slate-500">Same name: very likely the same person</span>'
+                        : '<span class="text-[10px] font-semibold text-amber-800">Different names: check if this is a shared inbox</span>'}
+        </div>
+        <div class="space-y-1.5">${g.contacts.map(c => {
+          const l = c.links || {};
+          const linked = [l.deals ? `${l.deals} record${l.deals === 1 ? '' : 's'}` : '', l.touchpoints ? `${l.touchpoints} activity` : '',
+                          l.tasks ? `${l.tasks} task${l.tasks === 1 ? '' : 's'}` : '', l.emails ? `${l.emails} email${l.emails === 1 ? '' : 's'}` : '']
+                          .filter(Boolean).join(' · ') || 'nothing linked';
+          return `<label class="flex items-start gap-2 p-2 rounded-lg border ${c.id === choice ? 'border-teal-500 bg-teal-50' : 'border-slate-200 bg-white'} cursor-pointer">
+            <input type="radio" name="dupkeep-${gi}" ${c.id === choice ? 'checked' : ''} onchange="App._dupChoice[App.dupGroups[${gi}].email]='${c.id}';App.renderDuplicateGroups()" class="mt-0.5">
+            <span class="min-w-0 flex-1">
+              <span class="block font-semibold text-slate-900">${esc(`${c.first_name || ''} ${c.last_name || ''}`.trim() || '(no name)')}
+                ${c.id === g.suggested_keep_id ? '<span class="ml-1 text-[9px] font-bold text-teal-700 bg-teal-100 px-1.5 py-0.5 rounded">suggested</span>' : ''}</span>
+              <span class="block text-[11px] text-slate-500">${esc(c.title)}${c.title ? ' · ' : ''}${esc(c.company_name || 'no organisation')} · owner ${esc(c.owner_name || 'none')} · from ${esc(c.source || 'unknown')}</span>
+              <span class="block text-[10px] text-slate-400">${linked}${c.phone ? ' · ' + esc(c.phone) : ''}</span>
+            </span></label>`;
+        }).join('')}</div>
+        <div class="flex justify-end gap-2 mt-2">
+          <button type="button" onclick="App.dupAction(this,'separate',${gi})" class="px-2.5 py-1 border border-slate-300 rounded-lg hover:bg-slate-50">Different people</button>
+          <button type="button" onclick="App.dupAction(this,'merge',${gi})" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg">Merge into selected</button>
+        </div>
+      </div>`;
+    }).join('');
+  },
+
+  // First click arms the button, second click confirms (no browser pop-ups)
+  async dupAction(btn, kind, gi) {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.dataset.label = btn.textContent;
+      btn.textContent = kind === 'merge' ? 'Click again to merge' : 'Click again to confirm';
+      setTimeout(() => { if (btn.isConnected && btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; } }, 4000);
+      return;
+    }
+    const g = (this.dupGroups || [])[gi];
+    if (!g) return;
+    const email = g.email;
+    const keep = (this._dupChoice || {})[email] || g.suggested_keep_id;
+    const others = g.contacts.map(c => c.id).filter(id => id !== keep);
+    btn.disabled = true;
+    try {
+      if (kind === 'merge') {
+        const r = await API.mergeContacts(keep, others);
+        const moved = Object.entries(r.moved || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
+        this.showToast(`Merged ${others.length} contact${others.length === 1 ? '' : 's'} into one${moved ? ` (moved ${moved})` : ''}.`);
+      } else {
+        await API.keepContactsSeparate(keep, others);
+        this.showToast(`Kept separate: the address stays on one contact, the others have it in their notes.`);
+      }
+      delete this._dupChoice[email];
+      await this.loadDuplicateBanner(true);
+      this.renderDuplicateGroups();
+      this.refreshData();
+    } catch (e) {
+      this.showToast(e.message || 'Could not save', null, true);
+      btn.disabled = false;
+    }
+  },
+
+  async mergeAllSuggested() {
+    const btn = document.getElementById('dup-merge-all');
+    const groups = (this.dupGroups || []).filter(g => g.same_name);
+    if (!groups.length) return;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = `Click again to merge ${groups.length} group${groups.length === 1 ? '' : 's'}`;
+      return;
+    }
+    btn.disabled = true;
+    let done = 0;
+    for (const g of groups) {
+      const keep = (this._dupChoice || {})[g.email] || g.suggested_keep_id;
+      try { await API.mergeContacts(keep, g.contacts.map(c => c.id).filter(id => id !== keep)); done++; }
+      catch (e) { this.showToast(`${g.email}: ${e.message}`, null, true); }
+    }
+    btn.disabled = false;
+    this.showToast(`Merged ${done} group${done === 1 ? '' : 's'}. Groups with different names are left for you to review.`);
+    await this.loadDuplicateBanner(true);
+    this.renderDuplicateGroups();
+    this.refreshData();
   },
 
   // Companies / Organisations (Dynamically scoped by Role / View)
@@ -2910,7 +3048,8 @@ const App = {
     const cards = [
       { label: 'New prospects', v: k.new_prospects, tip: 'Records whose first contact falls in the period', color: '#f59e0b' },
       { label: 'Conversations', v: k.conversations, tip: 'Emails, calls, LinkedIn / WhatsApp messages and first outreach logged (meetings counted separately)', color: '#0f766e' },
-      { label: 'Meetings held', v: k.meetings, tip: 'Meetings dated in the period and not planned / cancelled', color: '#6366f1' },
+      { label: 'Meetings held', v: k.meetings, tip: 'Meetings dated in the period and not planned / cancelled' + (data.undated_meetings ? `. ${data.undated_meetings} meetings have no date in the sheet, so they are on their records but not counted in any period.` : ''), color: '#6366f1',
+        sub: data.undated_meetings ? `${data.period.all_time || k.meetings.previous === null ? '' : `previous: ${this._num(k.meetings.previous)} · `}+${this._num(data.undated_meetings)} with no date` : '' },
       { label: 'Partners onboarded', v: k.partners_onboarded, tip: 'First contribution received (or onboarding date) in the period', color: '#059669',
         sub: `${this._num(k.partners_total.value)} partners in total` },
       { label: 'Contributions received', v: k.contributions, tip: 'Contributions recorded with a received date in the period', color: '#0891b2',

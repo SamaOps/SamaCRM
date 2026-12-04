@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Prebuilt, minified Tailwind (frontend/build/build.sh). Replaces the in-browser CDN compiler. -->
-  <link rel="stylesheet" href="/css/tailwind.css?v=ed5a170212">
+  <link rel="stylesheet" href="/css/tailwind.css?v=8518a14847">
   <link rel="stylesheet" href="/css/style.css?v=71a99e46c3">
   <!-- Inter loads without blocking the first paint; the system font shows until it arrives -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <!-- Google Sign-In SDK: tells the app the moment it is ready (or failed) instead of the app guessing -->
   <script src="https://accounts.google.com/gsi/client" async onload="window.__gsiLoaded=true;if(typeof App!=='undefined'&&App.onGsiLoad)App.onGsiLoad()" onerror="window.__gsiFailed=true;if(typeof App!=='undefined'&&App.onGsiError)App.onGsiError()"></script>
-  <script src="/js/api.js?v=0f363da7ce" defer></script>
-  <script src="/js/app.js?v=d3062a8a94" defer></script>
+  <script src="/js/api.js?v=6b4d6d4d9e" defer></script>
+  <script src="/js/app.js?v=c27e4f7059" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-teal-500 selection:text-white">
   <div id="top-progress"></div>
@@ -556,6 +556,11 @@
               <button onclick="App.openAddContactModal()" class="h-8 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition shrink-0">+ Add Contact</button>
             </div>
           </div>
+          <!-- Admins: people stored more than once (same email) -->
+          <div id="dup-banner" class="hidden shrink-0 px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
+            <span id="dup-banner-text"></span>
+            <button type="button" onclick="App.openDuplicatesModal()" class="shrink-0 px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg">Review duplicates</button>
+          </div>
           <div class="flex-1 overflow-y-auto">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
@@ -893,6 +898,31 @@
       <div class="flex justify-end space-x-2">
         <button onclick="App.closeWonModal()" class="px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-medium">Cancel</button>
         <button onclick="App.confirmWonDeal()" class="px-4 py-2 bg-emerald-700 text-white font-bold rounded-xl hover:bg-emerald-800 transition shadow-2xs">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Duplicate contacts (admins) -->
+  <div id="modal-duplicates" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col text-xs">
+      <div class="px-6 pt-5 pb-3 border-b border-slate-200">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="font-bold text-sm text-slate-900">Review duplicate contacts</h3>
+            <p class="text-[11px] text-slate-500 mt-1">These contacts share an email address. For each group choose who to keep, then either
+              <b>Merge</b> (same person: everything linked to the others moves onto the one you keep, nothing is lost) or
+              <b>Different people</b> (e.g. a shared team inbox: the address stays on the chosen contact and is saved in the others' notes).</p>
+          </div>
+          <button type="button" onclick="App.closeDuplicatesModal()" class="text-slate-400 hover:text-slate-700 text-lg leading-none">×</button>
+        </div>
+      </div>
+      <div id="dup-list" class="flex-1 overflow-y-auto px-6 py-4 space-y-4"></div>
+      <div class="px-6 py-3 border-t border-slate-200 flex items-center justify-between gap-3">
+        <span id="dup-footer" class="text-[11px] text-slate-500"></span>
+        <div class="flex gap-2">
+          <button type="button" onclick="App.closeDuplicatesModal()" class="px-3 py-1.5 border rounded-lg">Close</button>
+          <button type="button" id="dup-merge-all" onclick="App.mergeAllSuggested()" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg">Merge all with the same name</button>
+        </div>
       </div>
     </div>
   </div>

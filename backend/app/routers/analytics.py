@@ -103,13 +103,21 @@ def analytics(date_from: Optional[str] = None, date_to: Optional[str] = None,
                     ct.source AS contact_source
              FROM deals d LEFT JOIN companies c ON c.id = d.company_id LEFT JOIN contacts ct ON ct.id = d.contact_id
              WHERE {scope}""", params),
-        (f"""SELECT t.deal_id, t.channel, t.outcome, t.direction, t.occurred_at, t.user_id
+        (f"""SELECT t.deal_id, t.channel, t.outcome, t.direction, t.occurred_at, t.user_id, t.date_unknown
              FROM touchpoints t JOIN deals d ON d.id = t.deal_id WHERE {scope}""", params),
         (f"""SELECT cb.deal_id, cb.contribution_type, cb.quantity, cb.amount, cb.volunteer_hours, cb.received_on
              FROM contributions cb JOIN deals d ON d.id = cb.deal_id WHERE {scope}""", params),
         (f"""SELECT t.related_id, t.due_at, t.status, t.owner_id FROM tasks t
              JOIN deals d ON d.id = t.related_id AND t.related_type = 'deal' WHERE {scope} AND t.status = 'Pending'""", params),
     ])
+
+    # Entries whose source gave no date (e.g. sheet meetings without one) stay on their records but are
+    # left out of everything date-based here, rather than counted on a made-up day.
+    undated_meetings = 0
+    for t in tps:
+        if t.get("date_unknown"):
+            t["occurred_at"] = None
+            undated_meetings += t.get("channel") == "Meeting"
 
     # ---- Period -----------------------------------------------------------------------------
     first_tp = {}
@@ -404,7 +412,7 @@ def analytics(date_from: Optional[str] = None, date_to: Optional[str] = None,
         "kpis": kpis, "trend": trend, "funnel": funnel, "funnel_meta": funnel_meta, "health": health,
         "team": team_rows, "channels": channels, "reach": reach_rows,
         "reach_meta": {"started": len(cohort), "known": reach_known},
-        "contribution_mix": mix_rows, "contribution_not_specified": not_specified,
+        "contribution_mix": mix_rows, "contribution_not_specified": not_specified, "undated_meetings": undated_meetings,
         "reasons": reason_rows, "speed": speed, "top_active": top_active, "records": records,
         "pipelines": [dict(p) for p in pipelines],
     }

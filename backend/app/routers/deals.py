@@ -99,16 +99,8 @@ def create_deal(payload: DealCreate, x_user_id: Optional[str] = Header(default=N
             if existing_c:
                 company_id = existing_c["id"]
             else:
-                name_match = conn.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (company_id.strip(),)).fetchone()
-                if name_match:
-                    company_id = name_match["id"]
-                else:
-                    new_cid = f"c_{uuid.uuid4().hex[:8]}"
-                    conn.execute(
-                        "INSERT INTO companies (id, name, owner_id, category) VALUES (?, ?, ?, ?)",
-                        (new_cid, company_id.strip(), owner_id, payload.category),
-                    )
-                    company_id = new_cid
+                from ..services.record_rules import find_or_create_company
+                company_id = find_or_create_company(conn, company_id, owner_id, category=payload.category)
 
         # 3. Contact: existing id, existing name at this org, or create
         contact_id = payload.contact_id

@@ -42,12 +42,19 @@ def list_companies(owner_id: Optional[str] = None, x_user_id: Optional[str] = He
 def create_company(payload: CompanyCreate, x_user_id: Optional[str] = Header(default=None)):
     actor = resolve_scoped_actor(x_user_id)
     effective_owner = actor["id"] if (actor and actor["is_member"]) else (payload.owner_id or (actor["id"] if actor else None))
+    from ..services.record_rules import find_company
+    name = " ".join((payload.name or "").split())
+    if not name:
+        raise HTTPException(status_code=400, detail="Organisation name is required")
     with get_db() as conn:
-        cid = f"c_{uuid.uuid4().hex[:6]}"
+        dup = find_company(conn, name)
+        if dup:
+            raise HTTPException(status_code=409, detail=f"An organisation called '{dup['name']}' already exists")
+        cid = f"c_{uuid.uuid4().hex[:8]}"
         conn.execute("""
             INSERT INTO companies (id, name, website, industry, size, location, owner_id, tags)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (cid, payload.name, payload.website, payload.industry, payload.size, payload.location, effective_owner, json.dumps(payload.tags)))
+        """, (cid, name, payload.website, payload.industry, payload.size, payload.location, effective_owner, json.dumps(payload.tags)))
         return {"id": cid, "status": "created"}
 
 @router.patch("/{company_id}")
@@ -65,6 +72,12 @@ def update_company(company_id: str, payload: CompanyPatch, x_user_id: Optional[s
             updates.pop("owner_id", None)
         if "name" in updates and not (updates["name"] or "").strip():
             raise HTTPException(status_code=400, detail="Name is required")
+        if "name" in updates:
+            from ..services.record_rules import find_company
+            updates["name"] = " ".join(updates["name"].split())
+            dup = find_company(conn, updates["name"])
+            if dup and dup["id"] != company_id:
+                raise HTTPException(status_code=409, detail=f"An organisation called '{dup['name']}' already exists")
         if not updates:
             return {"status": "no_change"}
         conn.execute(f"UPDATE companies SET {', '.join(k + ' = ?' for k in updates)} WHERE id = ?", list(updates.values()) + [company_id])

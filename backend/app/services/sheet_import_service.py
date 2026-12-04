@@ -16,6 +16,9 @@ What it creates, idempotently (stable ids + external_ref, safe to re-run):
 
 Re-import policy: if a record was edited in the CRM after the last import, the sheet only fills
 empty fields and adds new timeline entries; it never overwrites the team's edits or moves the stage.
+Two kinds of value refresh on every record regardless: the sheet's own copies (stage / meetings /
+timeline / contacts "as written in the sheet") and the dates (latest touch and earliest outreach win).
+A record that already exists for the organisation under another id (old sheet sync) is reused.
 """
 import csv
 import hashlib
@@ -53,6 +56,9 @@ DEFAULT_IMPORT_RULES = {
 
 FREE_DOMAINS = {"gmail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com",
                 "icloud.com", "proton.me", "protonmail.com", "rediffmail.com"}
+
+# Read-only copies of the sheet's own text, shown on a record as "as written in the sheet"
+SHEET_MIRROR_FIELDS = ("sheet_stage", "meetings_summary", "sheet_timeline", "contacts_raw", "owner_label")
 
 MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
 
@@ -617,6 +623,12 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
 
             # Organisation
             comp_id = stable_id("comp", comp_name)
+            if not conn.execute("SELECT id FROM companies WHERE id = ?", (comp_id,)).fetchone():
+                # The organisation may already exist under another id (added in the CRM before this import)
+                from .record_rules import find_company
+                same = find_company(conn, comp_name)
+                if same:
+                    comp_id = same["id"]
             people: List[Dict[str, str]] = []
             for tr in trs:
                 for c in split_contacts(tr.get("Contact name", ""), tr.get("Designation", ""), tr.get("Email / phone", "")):
@@ -647,8 +659,16 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
 
             # Contacts (fill blanks only; never overwrite CRM edits)
             primary_contact_id = None
+            from .record_rules import find_contact_by_email, clean_email
             for c in people:
+                c["email"] = clean_email(c.get("email")) or ""
                 ct_id = stable_id("ct", f"{comp_id}:{c['first_name']}:{c['last_name']}")
+                if c["email"]:
+                    owner_of_email = find_contact_by_email(conn, c["email"], exclude_id=ct_id)
+                    if owner_of_email and not conn.execute("SELECT id FROM contacts WHERE id = ?", (ct_id,)).fetchone():
+                        ct_id = owner_of_email["id"]      # same person already in the CRM (e.g. added by hand)
+                    elif owner_of_email:
+                        c["email"] = ""                   # another contact already holds this email; don't duplicate it
                 primary_contact_id = primary_contact_id or ct_id
                 if conn.execute("SELECT id FROM contacts WHERE id = ?", (ct_id,)).fetchone():
                     conn.execute("""UPDATE contacts SET email = COALESCE(NULLIF(email, ''), NULLIF(?, '')),
@@ -705,6 +725,19 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
                 "contacts_raw": _contacts_raw(a.get("contacts", ""), trs) or None,
             }
             existing = conn.execute("SELECT * FROM deals WHERE id = ?", (deal_id,)).fetchone()
+            other_pipeline = False
+            if not existing:
+                # Same organisation already has a record under another id (old sheet sync, or added by hand):
+                # reuse it rather than create a second record. Same pipeline first; else a never-imported one.
+                same = conn.execute("""SELECT * FROM deals WHERE company_id = ? AND pipeline_id = ?
+                                       ORDER BY CASE WHEN imported_at IS NULL THEN 1 ELSE 0 END, created_at LIMIT 1""",
+                                    (comp_id, pipeline_id)).fetchone()
+                if not same:
+                    same = conn.execute("SELECT * FROM deals WHERE company_id = ? AND imported_at IS NULL ORDER BY created_at LIMIT 1",
+                                        (comp_id,)).fetchone()
+                    other_pipeline = bool(same)
+                if same:
+                    existing, deal_id = same, same["id"]
             crm_edited = False
             if not existing:
                 cols = ["id", "title", "contact_id", "company_id", "pipeline_id", "stage_id", "amount", "currency", "probability",
@@ -721,11 +754,21 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
                     crm_edited = bool(existing.get("updated_at")) and str(existing["updated_at"]) > str(existing["imported_at"])
                 else:
                     crm_edited = deal_id in edited_by_audit  # records from the old sync: any stage move/edit counts
+                crm_edited = crm_edited or other_pipeline    # never move a record between pipelines on import
+                # Dates are facts, not edits: the latest touch and the earliest outreach win, whoever recorded them
+                prev_last = str(existing.get("last_activity_at") or "")[:10]
+                if prev_last and (not last_activity or prev_last > last_activity):
+                    sheet_fields["last_activity_at"] = prev_last  # emails / logged calls may be newer than the sheet
+                prev_first = str(existing.get("first_contact_at") or "")[:10]
+                if prev_first and (not first_contact or prev_first < first_contact):
+                    sheet_fields["first_contact_at"] = prev_first
                 if crm_edited:
-                    # The CRM owns this record now: only fill empty fields, keep the team's stage/owner/text
+                    # The CRM owns this record now: keep the team's stage/owner/text and only fill empty fields.
+                    # The sheet's own copies (shown as "as written in the sheet") and the two dates always refresh.
+                    always = SHEET_MIRROR_FIELDS + ("first_contact_at", "last_activity_at")
                     sets, params = [], []
                     for k, v in sheet_fields.items():
-                        if v and not existing.get(k):
+                        if (k in always and v and v != existing.get(k)) or (v and not existing.get(k)):
                             sets.append(f"{k} = ?")
                             params.append(v)
                     if not as_list(existing.get("contribution_types")) and types:
@@ -735,9 +778,6 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
                         conn.execute(f"UPDATE deals SET {', '.join(sets)} WHERE id = ?", params + [deal_id])
                     stats["records_kept_crm_edits"] += 1
                 else:
-                    prev_last = str(existing.get("last_activity_at") or "")[:10]
-                    if prev_last and (not last_activity or prev_last > last_activity):
-                        sheet_fields["last_activity_at"] = prev_last  # emails / logged calls may be newer than the sheet
                     merged_types = list(dict.fromkeys(types + as_list(existing.get("contribution_types"))))
                     upd = {**sheet_fields, "title": comp_name, "company_id": comp_id, "stage_id": stage_id,
                            "probability": stage["probability"], "owner_id": owner_id, "temperature": temperature,
@@ -823,18 +863,24 @@ def run_import(tabs: Optional[Dict[str, List[List[str]]]] = None,
                 note += f"\nDate in sheet: {m['date_raw']}"
             user_id = owners.resolve(m["sama"]) or target["owner_id"]
             occurred = f"{m_date}T11:00:00+05:30" if m_date else None
+            # No date in the sheet: the meeting is kept on the record, marked "date not recorded", and left
+            # out of date-based reports. occurred_at then only orders it (at the record's first contact).
+            date_unknown = not m_date
+            if date_unknown:
+                fc = conn.execute("SELECT first_contact_at FROM deals WHERE id = ?", (target["deal_id"],)).fetchone()
+                occurred = f"{str((fc or {}).get('first_contact_at') or ref_date.isoformat())[:10]}T09:00:00+05:30"
             row = conn.execute("SELECT id FROM touchpoints WHERE id = ?", (legacy_id,)).fetchone()
             if row:
                 conn.execute("""UPDATE touchpoints SET deal_id = ?, channel = 'Meeting', outcome = ?, note = ?, user_id = ?,
-                                occurred_at = COALESCE(?, occurred_at), sama_side = ?, their_side = ?, source = ?, external_ref = ? WHERE id = ?""",
-                             (target["deal_id"], m["status"], note, user_id, occurred, m["sama"], m["their"],
+                                occurred_at = ?, date_unknown = ?, sama_side = ?, their_side = ?, source = ?, external_ref = ? WHERE id = ?""",
+                             (target["deal_id"], m["status"], note, user_id, occurred, date_unknown, m["sama"], m["their"],
                               m["source"] or "Outreach sheet", f"sheet:mtg:{legacy_id}", legacy_id))
             else:
                 conn.execute("""INSERT INTO touchpoints (id, contact_id, deal_id, channel, direction, outcome, note, user_id, occurred_at,
-                                sama_side, their_side, source, external_ref)
-                                VALUES (?, ?, ?, 'Meeting', 'Outbound', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                date_unknown, sama_side, their_side, source, external_ref)
+                                VALUES (?, ?, ?, 'Meeting', 'Outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                              (legacy_id, target["contact_id"], target["deal_id"], m["status"], note, user_id,
-                              occurred or f"{(first_contact or ref_date.isoformat())}T09:00:00+05:30", m["sama"], m["their"],
+                              occurred, date_unknown, m["sama"], m["their"],
                               m["source"] or "Outreach sheet", f"sheet:mtg:{legacy_id}"))
             stats["meetings"] += 1
 

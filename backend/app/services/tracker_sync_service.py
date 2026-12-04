@@ -280,21 +280,14 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
     slot_entry_id = slot.get("slot_entry_id")
 
     # 1. Upsert Company / Partner Organization
-    existing_c = conn.execute("SELECT id, industry FROM companies WHERE LOWER(name) = LOWER(?)", (org_name,)).fetchone()
     from .record_rules import resolve_pipeline, pick_open_stage, contribution_types_for
     from .partnership_service import donation_label
     from .channel_service import canonical_for_record
     pipe_id = resolve_pipeline(conn, conv.get("pipeline_id"))
     default_industry = None  # organisation type is set in the CRM (Settings → Lists → Organisation type)
 
-    if existing_c:
-        company_id = existing_c["id"]
-    else:
-        company_id = f"c_{uuid.uuid4().hex[:6]}"
-        conn.execute(
-            "INSERT INTO companies (id, name, industry, owner_id) VALUES (?, ?, ?, ?)",
-            (company_id, org_name, default_industry, owner_id)
-        )
+    from .record_rules import find_or_create_company
+    company_id = find_or_create_company(conn, org_name, owner_id)
 
     # 2. Upsert Primary Contact
     contact_id = None
@@ -309,10 +302,14 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
         parts = contact_name.split(" ", 1)
         first_n = parts[0].strip()
         last_n = parts[1].strip() if len(parts) > 1 else ""
-        existing_ct = conn.execute(
+        from .record_rules import find_contact_by_email, clean_email
+        email = clean_email(email)
+        existing_ct = find_contact_by_email(conn, email) or conn.execute(
             "SELECT id, phone, email, title, company_id FROM contacts WHERE LOWER(first_name) = LOWER(?) AND LOWER(last_name) = LOWER(?) AND (company_id = ? OR company_id IS NULL)",
             (first_n, last_n, company_id)
         ).fetchone()
+        if existing_ct and email and find_contact_by_email(conn, email, exclude_id=existing_ct["id"]):
+            email = None  # someone else already has this address
         if existing_ct:
             contact_id = existing_ct["id"]
             conn.execute(

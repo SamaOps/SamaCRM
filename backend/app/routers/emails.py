@@ -619,12 +619,9 @@ def create_contact_from_email(
             if comp_row:
                 company_id = comp_row["id"]
             else:
+                from ..services.record_rules import find_or_create_company
                 comp_name = (payload.company_name or domain.split(".")[0].replace("-", " ").title()).strip()
-                company_id = f"c_{uuid.uuid4().hex[:6]}"
-                conn.execute(
-                    "INSERT INTO companies (id, name, website, industry, owner_id) VALUES (?, ?, ?, ?, ?)",
-                    (company_id, comp_name, f"https://{domain}", payload.industry or "Corporate CSR Partner", owner_id),
-                )
+                company_id = find_or_create_company(conn, comp_name, owner_id, website=f"https://{domain}", industry=payload.industry)
 
         existing_ct = conn.execute(
             "SELECT id, company_id FROM contacts WHERE LOWER(email) = ? LIMIT 1",

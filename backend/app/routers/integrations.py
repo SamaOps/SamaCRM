@@ -221,12 +221,8 @@ def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: O
         else:
             # 1. Resolve or create partner organization
             org_name = (extracted.get("partner_organization") or "Prospective Partner").strip()
-            existing_c = conn.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (org_name,)).fetchone()
-            if existing_c:
-                company_id = existing_c["id"]
-            else:
-                company_id = f"c_{uuid.uuid4().hex[:6]}"
-                conn.execute("INSERT INTO companies (id, name, owner_id) VALUES (?, ?, ?)", (company_id, org_name, owner_id))
+            from ..services.record_rules import find_or_create_company
+            company_id = find_or_create_company(conn, org_name, owner_id)
 
             # 2. Resolve or create contact
             contact_name = (extracted.get("contact_name") or "").strip()

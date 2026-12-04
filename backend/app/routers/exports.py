@@ -111,7 +111,7 @@ def build_layout(conn, layout: str, member_id: Optional[str]) -> Dict[str, Any]:
         for t in tps.get(d["id"], []):
             if t.get("channel") == "Meeting":
                 continue
-            when = _fmt(t.get("occurred_at"))
+            when = "Date not recorded" if t.get("date_unknown") else _fmt(t.get("occurred_at"))
             lines.append(f"{when} · {t.get('channel')}: {(t.get('note') or '').strip()}")
         return "\n".join(lines)
 
@@ -147,7 +147,7 @@ def build_layout(conn, layout: str, member_id: Optional[str]) -> Dict[str, Any]:
                     continue
                 note = t.get("note") or ""
                 agenda = note.split("\n", 1)[1] if note.startswith("Meeting (") and "\n" in note else note
-                meetings.append({"Date": _fmt(t.get("occurred_at")), "Company": d.get("company_name") or d.get("title"),
+                meetings.append({"Date": "Date not recorded" if t.get("date_unknown") else _fmt(t.get("occurred_at")), "Company": d.get("company_name") or d.get("title"),
                                  "Status": t.get("outcome") or "", "Sama side": t.get("sama_side") or users.get(t.get("user_id"), {}).get("name", ""),
                                  "Their side": t.get("their_side") or "", "What happened / agenda": agenda.strip(),
                                  "Source": t.get("source") or "Logged in CRM", "_deal_id": d["id"], "_sort": str(t.get("occurred_at") or "")})

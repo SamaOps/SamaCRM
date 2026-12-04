@@ -144,6 +144,9 @@ def _sign_in(email: str, name: Optional[str] = None, avatar: Optional[str] = Non
                 (user_id, display, email, role, avatar),
             )
             user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            from .audits import record_audit
+            record_audit(conn, entity="user", entity_id=user_id, action="Account created at first sign-in",
+                         diff={"email": email, "role": role}, user_id=user_id)
         else:
             if user.get("is_active") is False or user.get("is_active") == 0:
                 raise HTTPException(status_code=403, detail="Your Sama CRM access has been turned off. Ask an admin.")
