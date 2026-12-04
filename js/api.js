@@ -43,6 +43,13 @@ const API = {
     return await res.json();
   },
 
+  // Reports → analytics for a date range / pipeline / owner
+  getAnalytics(params = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.append(k, v); });
+    return this.req(`/reports/analytics?${qs.toString()}`);
+  },
+
   // Everything the first screen needs, in one request
   getBootstrap(includeMeta = true) {
     return this.req(`/bootstrap?include_meta=${includeMeta ? 'true' : 'false'}`);

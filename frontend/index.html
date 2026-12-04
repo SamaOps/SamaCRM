@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Prebuilt, minified Tailwind (frontend/build/build.sh). Replaces the in-browser CDN compiler. -->
-  <link rel="stylesheet" href="/css/tailwind.css?v=8290ff8372">
+  <link rel="stylesheet" href="/css/tailwind.css?v=ed5a170212">
   <link rel="stylesheet" href="/css/style.css?v=71a99e46c3">
   <!-- Inter loads without blocking the first paint; the system font shows until it arrives -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <!-- Google Sign-In SDK: tells the app the moment it is ready (or failed) instead of the app guessing -->
   <script src="https://accounts.google.com/gsi/client" async onload="window.__gsiLoaded=true;if(typeof App!=='undefined'&&App.onGsiLoad)App.onGsiLoad()" onerror="window.__gsiFailed=true;if(typeof App!=='undefined'&&App.onGsiError)App.onGsiError()"></script>
-  <script src="/js/api.js?v=283a8fd3f3" defer></script>
-  <script src="/js/app.js?v=8d586278b0" defer></script>
+  <script src="/js/api.js?v=0f363da7ce" defer></script>
+  <script src="/js/app.js?v=d3062a8a94" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-teal-500 selection:text-white">
   <div id="top-progress"></div>
@@ -671,184 +671,147 @@
 
         <!-- REPORTS VIEW (SAMA OUTREACH HUB: ADVANCED TELEMETRY & ANALYTICS) -->
         <!-- REPORTS VIEW (ZOHO BIGIN CRM ANALYTICS & REPORTS) -->
-        <section id="view-reports" class="module-view hidden flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50">
-          <!-- Top Header Bar -->
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-            <div>
-              <div class="text-[10px] font-bold text-teal-800 uppercase tracking-widest">Sama CRM Analytics</div>
-              <h1 class="text-xl font-bold text-slate-900 mt-0.5">Reports & Overview</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Pipeline health, contributions received, team workload and channels.</p>
-            </div>
-            <div class="flex items-center space-x-3 text-xs">
-              <div id="bigin-pipe-toggles" class="flex items-center space-x-1.5 bg-white border border-slate-200 rounded-lg p-1 shadow-2xs"></div>
-              <button onclick="App.renderReports()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition flex items-center space-x-1 shadow-2xs">
-                <span>↻</span>
-                <span>Refresh</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Zoho Bigin 4 Core KPI Summary Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-teal-700">
-              <div class="text-xs text-slate-500 font-medium">Total Partnerships</div>
-              <div id="bigin-kpi-total" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
-              <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
-                <span class="text-teal-700 font-semibold" id="bigin-kpi-active-sub">0 Active</span>
-                <span>in pipeline</span>
-              </div>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-emerald-600">
-              <div class="text-xs text-slate-500 font-medium">Partners contributing</div>
-              <div id="bigin-kpi-won" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
-              <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
-                <span class="text-emerald-700 font-semibold" id="bigin-kpi-won-steps">0 First • 0 Recurring</span>
-              </div>
-              <div class="text-[10px] text-slate-400 mt-0.5 flex items-center space-x-1">
-                <span class="text-emerald-700 font-semibold" id="bigin-kpi-success-sub">0%</span>
-                <span>of all records</span>
-              </div>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-blue-600">
-              <div class="text-xs text-slate-500 font-medium">Contacts</div>
-              <div id="bigin-kpi-contacts" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
-              <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
-                <span class="text-slate-600 font-semibold" id="bigin-kpi-orgs-sub">0 Organizations</span>
-                <span>engaged</span>
-              </div>
-            </div>
-
-            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs border-t-4 border-t-amber-500">
-              <div class="text-xs text-slate-500 font-medium">Outreach Activities</div>
-              <div id="bigin-kpi-touches" class="text-3xl font-extrabold text-slate-900 mt-2">0</div>
-              <div class="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
-                <span class="text-amber-700 font-semibold" id="bigin-kpi-tasks-sub">0 Pending</span>
-                <span>follow-up tasks</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Contributions received (impact) -->
-          <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="flex items-center justify-between mb-3">
+        <section id="view-reports" class="module-view hidden flex-1 overflow-y-auto bg-slate-50">
+          <!-- Header + filters (sticky) -->
+          <div class="sticky top-0 z-20 bg-slate-50 border-b border-slate-200 px-6 py-4 shadow-[0_1px_0_rgba(15,23,42,0.03)]">
+            <div class="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h3 class="font-bold text-sm text-slate-900">Contributions received</h3>
-                <p class="text-[11px] text-slate-400 mt-0.5">Devices, funds and volunteer hours recorded in the contributions ledger</p>
+                <h1 class="text-xl font-bold text-slate-900">Reports</h1>
+                <p id="rep-period-label" class="text-xs text-slate-500 mt-0.5">&nbsp;</p>
+              </div>
+              <div class="flex flex-wrap items-end gap-2 text-xs">
+                <label class="flex flex-col"><span class="text-[10px] font-semibold text-slate-500 mb-1">Period</span>
+                  <select id="rep-period" onchange="App.onReportPeriodChange()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800">
+                    <option value="30d">Last 30 days</option>
+                    <option value="7d">Last 7 days</option>
+                    <option value="90d">Last 90 days</option>
+                    <option value="month">This month</option>
+                    <option value="lastmonth">Last month</option>
+                    <option value="quarter">This quarter</option>
+                    <option value="fy">This financial year (Apr–Mar)</option>
+                    <option value="lastfy">Last financial year</option>
+                    <option value="all">All time</option>
+                    <option value="custom">Custom range…</option>
+                  </select></label>
+                <div id="rep-custom" class="hidden flex items-end gap-1.5">
+                  <label class="flex flex-col"><span class="text-[10px] font-semibold text-slate-500 mb-1">From</span>
+                    <input type="date" id="rep-from" onchange="App.renderReports()" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
+                  <label class="flex flex-col"><span class="text-[10px] font-semibold text-slate-500 mb-1">To</span>
+                    <input type="date" id="rep-to" onchange="App.renderReports()" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
+                </div>
+                <label class="flex flex-col"><span class="text-[10px] font-semibold text-slate-500 mb-1">Pipeline</span>
+                  <select id="rep-pipeline" onchange="App.renderReports()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"></select></label>
+                <label id="rep-owner-wrap" class="flex flex-col"><span class="text-[10px] font-semibold text-slate-500 mb-1">Owner</span>
+                  <select id="rep-owner" onchange="App.renderReports()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"></select></label>
+                <button type="button" onclick="App.renderReports()" title="Refresh" class="h-[30px] px-2.5 border border-slate-300 rounded-lg bg-white hover:bg-slate-100 text-slate-600">↻</button>
               </div>
             </div>
-            <div id="reports-impact" class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs"></div>
           </div>
 
-          <!-- Bigin Pipeline Funnel & Stage Progression Grid -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <!-- Pipeline Stage Funnel -->
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <div>
-                  <h2 class="font-bold text-sm text-slate-900">Pipeline Stage Funnel</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Partnerships distribution across lifecycle stages</p>
+          <div id="rep-body" class="p-6 space-y-6">
+            <!-- KPI cards -->
+            <div id="rep-kpis" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3"></div>
+
+            <!-- Trend + health -->
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              <div class="xl:col-span-2 bg-white p-5 rounded-2xl border border-slate-200">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div><h2 class="font-bold text-sm text-slate-900">Activity over time</h2>
+                    <p id="rep-trend-sub" class="text-[11px] text-slate-400 mt-0.5"></p></div>
+                  <div id="rep-trend-legend" class="flex flex-wrap gap-3 text-[11px]"></div>
                 </div>
-                <span id="bigin-funnel-pipe-label" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">Corporate Outreach</span>
+                <div id="rep-trend" class="w-full"></div>
               </div>
-              <div id="bigin-stages-funnel" class="space-y-3.5 pt-1"></div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Pipeline health <span class="font-normal text-slate-400">· today</span></h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Active records by time since the last conversation</p>
+                <div id="rep-health"></div>
+              </div>
             </div>
 
-            <!-- Team Workload & Conversion Leaderboard -->
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <div>
-                  <h2 class="font-bold text-sm text-slate-900">Team Workload & Accountability</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Active partnerships, follow-ups and contributing partners per person</p>
+            <!-- Funnel + team -->
+            <div class="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
+              <div class="xl:col-span-2 bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Conversion funnel</h2>
+                <p id="rep-funnel-sub" class="text-[11px] text-slate-400 mt-0.5 mb-3"></p>
+                <div id="rep-funnel" class="space-y-2.5"></div>
+              </div>
+              <div class="xl:col-span-3 bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Team performance</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Activity on each owner's records in the period · active, gone quiet and overdue are as of today</p>
+                <div id="rep-team" class="overflow-x-auto"></div>
+              </div>
+            </div>
+
+            <!-- Mix, channels, reach -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Contribution mix</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Records per contribution type (today) and what was received in the period</p>
+                <div id="rep-mix" class="space-y-3"></div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Conversations by channel</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Emails, calls, messages and meetings logged in the period</p>
+                <div id="rep-channels" class="space-y-3"></div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">How new prospects were reached</h2>
+                <p id="rep-reach-sub" class="text-[11px] text-slate-400 mt-0.5 mb-3"></p>
+                <div id="rep-reach" class="space-y-3"></div>
+              </div>
+            </div>
+
+            <!-- Reasons, speed, most active -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Why records close</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Declined and "not now" records by reason</p>
+                <div id="rep-reasons" class="space-y-2"></div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Time to first contribution</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Days from first contact to the first contribution received</p>
+                <div id="rep-speed"></div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <h2 class="font-bold text-sm text-slate-900">Most active this period</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5 mb-3">Records with the most conversations and meetings</p>
+                <div id="rep-top" class="divide-y divide-slate-100"></div>
+              </div>
+            </div>
+
+            <!-- Records table -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200">
+              <div class="flex flex-wrap items-end justify-between gap-2 mb-3">
+                <div><h2 class="font-bold text-sm text-slate-900">All records</h2>
+                  <p id="rep-records-sub" class="text-[11px] text-slate-400 mt-0.5"></p></div>
+                <div class="flex flex-wrap gap-2 text-xs">
+                  <input id="rep-rec-search" oninput="App.renderReportRecords()" placeholder="Search name, owner, stage…" class="border border-slate-300 rounded-lg px-2.5 py-1.5 w-52">
+                  <select id="rep-rec-status" onchange="App.renderReportRecords()" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                    <option value="all">All statuses</option><option value="open">Active</option><option value="won">Partners</option>
+                    <option value="parked">Not now</option><option value="lost">Closed</option><option value="period">Active in this period</option>
+                  </select>
+                  <select id="rep-rec-sort" onchange="App.renderReportRecords()" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                    <option value="activity">Most activity in period</option><option value="last">Last activity</option>
+                    <option value="started">Most recently started</option><option value="name">Name (A–Z)</option>
+                  </select>
+                  <button type="button" onclick="App.downloadReportCsv()" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg">Download CSV</button>
                 </div>
-                <span class="text-xs font-semibold px-2.5 py-1 bg-teal-50 text-teal-800 rounded-lg">Active Team</span>
               </div>
               <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
-                  <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] border-y border-slate-200">
-                    <tr>
-                      <th class="py-2.5 px-3">Team Member</th>
-                      <th class="py-2.5 px-3">Role</th>
-                      <th class="py-2.5 px-3">Partnerships</th>
-                      <th class="py-2.5 px-3">Partners</th>
-                      <th class="py-2.5 px-3">Tasks</th>
-                      <th class="py-2.5 px-3">Partner rate</th>
-                    </tr>
-                  </thead>
-                  <tbody id="bigin-team-tbody" class="divide-y divide-slate-100"></tbody>
+                <table class="w-full text-left text-xs">
+                  <thead class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-200"><tr>
+                    <th class="py-2 px-3">Partnership</th><th class="py-2 px-3">Contribution type</th><th class="py-2 px-3">Pipeline</th>
+                    <th class="py-2 px-3">Stage</th><th class="py-2 px-3">Owner</th><th class="py-2 px-3">Started</th>
+                    <th class="py-2 px-3">Last activity</th><th class="py-2 px-3 text-right">In period</th></tr></thead>
+                  <tbody id="rep-records" class="divide-y divide-slate-100"></tbody>
                 </table>
               </div>
-            </div>
-          </div>
-
-          <!-- Channel Engagement, Donation Types & Lead Source Matrix -->
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <!-- Channel Distribution -->
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <div>
-                  <h2 class="font-bold text-sm text-slate-900">Conversations by channel</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">Emails, calls, LinkedIn messages and meetings logged</p>
-                </div>
-              </div>
-              <div id="bigin-channels-container" class="space-y-3"></div>
+              <div id="rep-records-more" class="pt-3 text-center"></div>
             </div>
 
-            <!-- Contribution / Donation Types -->
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <div>
-                  <h2 class="font-bold text-sm text-slate-900">Contribution mix</h2>
-                  <p class="text-[11px] text-slate-400 mt-0.5">What partners are giving: in discussion, onboarded and received</p>
-                </div>
-              </div>
-              <div id="bigin-donation-types-container" class="space-y-3"></div>
-            </div>
-
-            <!-- Lead Source / Inflow -->
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-              <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <div>
-                  <h2 class="font-bold text-sm text-slate-900">How we reached partners</h2>
-                  <p id="bigin-sources-sub" class="text-[11px] text-slate-400 mt-0.5">Outreach channel per partnership (Email + Call counts under both)</p>
-                </div>
-              </div>
-              <div id="bigin-sources-container" class="space-y-3"></div>
-            </div>
-          </div>
-
-          <!-- Bigin Tabular Pipeline Report (Detailed Records) -->
-          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
-              <div>
-                <h2 class="font-bold text-sm text-slate-900">Comprehensive Partnerships Report</h2>
-                <p class="text-[11px] text-slate-400 mt-0.5">All tracked partnerships segregated by contribution type, stage, and target date</p>
-              </div>
-              <div class="flex items-center space-x-2">
-                <span id="bigin-total-deals-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Partnerships</span>
-              </div>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] border-y border-slate-200">
-                  <tr>
-                    <th class="py-2.5 px-3">Partnership Name</th>
-                    <th class="py-2.5 px-3">Organization</th>
-                    <th class="py-2.5 px-3">Primary Contact</th>
-                    <th class="py-2.5 px-3">Contribution Type</th>
-                    <th class="py-2.5 px-3">Pipeline</th>
-                    <th class="py-2.5 px-3">Current Stage</th>
-                    <th class="py-2.5 px-3">Owner</th>
-                    <th class="py-2.5 px-3">Target Date</th>
-                  </tr>
-                </thead>
-                <tbody id="bigin-deals-report-tbody" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Team Audit Log (Date & Time Trail) -->
+            <!-- Team Audit Log (Date & Time Trail) -->
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
             <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
               <div>
@@ -872,6 +835,7 @@
               </table>
             </div>
           </div>
+                  </div>
         </section>
 
       </main>

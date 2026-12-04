@@ -252,7 +252,11 @@ def delete_deal(deal_id: str, x_user_id: Optional[str] = Header(default=None)):
         if not prev:
             raise HTTPException(status_code=404, detail="Record not found")
         _check_can_edit(actor, prev)
+        # The record's own history goes with it (contributions cascade in the schema).
+        # Emails stay in the mailbox, unlinked.
         conn.execute("DELETE FROM tasks WHERE related_type = 'deal' AND related_id = ?", (deal_id,))
+        conn.execute("DELETE FROM touchpoints WHERE deal_id = ?", (deal_id,))
+        conn.execute("DELETE FROM sheet_rows WHERE deal_id = ?", (deal_id,))
         conn.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
         record_audit(conn, entity="deal", entity_id=deal_id, action="Deleted record",
                      diff={"title": prev["title"]}, user_id=actor["id"] if actor else None)

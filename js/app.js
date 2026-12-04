@@ -2758,232 +2758,432 @@ const App = {
   },
 
   // Reports (Zoho Bigin CRM Reports & Overview - Role-Scoped)
-  async renderReports() {
-    try {
-      const isMember = this.currentUser && this.currentUser.role === 'Member';
-      const scopedOwner = isMember
-        ? this.currentUser.id
-        : (this.activeScope === 'my' && this.currentUser ? this.currentUser.id : (this.filterOwner || 'all'));
-      const memberFilterEl = document.getElementById('tracker-feed-member-filter');
-      if (memberFilterEl) memberFilterEl.classList.toggle('hidden', isMember);
+  // ---- Reports: date-aware analytics (GET /api/reports/analytics) ---------------------------
+  _localIso(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  },
 
-      const data = await API.getBiginReports(this.biginReportPipeline, scopedOwner);
-
-      // 1. Core KPIs
-      const totEl = document.getElementById('bigin-kpi-total');
-      if (totEl) totEl.textContent = data.kpis.total_initiatives;
-      const actSub = document.getElementById('bigin-kpi-active-sub');
-      if (actSub) actSub.textContent = `${data.kpis.active_initiatives} Active`;
-
-      const wonEl = document.getElementById('bigin-kpi-won');
-      if (wonEl) wonEl.textContent = data.kpis.secured_partnerships;
-      const wonStepsEl = document.getElementById('bigin-kpi-won-steps');
-      if (wonStepsEl) {
-        wonStepsEl.textContent = `${data.kpis.first_donation_partners || 0} first contribution • ${data.kpis.recurring_donation_partners || 0} repeat`;
-      }
-      this.renderImpactSection(this.biginReportPipeline);
-      const sucSub = document.getElementById('bigin-kpi-success-sub');
-      if (sucSub) sucSub.textContent = `${data.kpis.partnership_success_rate}%`;
-
-      const ctEl = document.getElementById('bigin-kpi-contacts');
-      if (ctEl) ctEl.textContent = data.kpis.total_contacts;
-      const orgSub = document.getElementById('bigin-kpi-orgs-sub');
-      if (orgSub) orgSub.textContent = `${data.kpis.total_organizations} Orgs`;
-
-      const tchEl = document.getElementById('bigin-kpi-touches');
-      if (tchEl) tchEl.textContent = data.kpis.total_touchpoints;
-      const tskSub = document.getElementById('bigin-kpi-tasks-sub');
-      if (tskSub) tskSub.textContent = `${data.kpis.pending_tasks} Pending`;
-
-      // 2. Funnel Label
-      const funnelLabel = document.getElementById('bigin-funnel-pipe-label');
-      if (funnelLabel) funnelLabel.textContent = this.pipelineName(this.biginReportPipeline);
-
-      // 3. Stage Funnel Bars
-      const stagesContainer = document.getElementById('bigin-stages-funnel');
-      if (stagesContainer) {
-        const totalInPipe = data.stages.reduce((acc, s) => acc + s.count, 0) || 1;
-        stagesContainer.innerHTML = data.stages.map(s => {
-          const pct = Math.round((s.count / totalInPipe) * 100);
-          return `
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-slate-800 flex items-center space-x-2">
-                  <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${s.color};"></span>
-                  <span>${s.name}</span>
-                </span>
-                <span class="font-bold text-slate-900">${s.count} (${s.probability}%)</span>
-              </div>
-              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                <div class="h-2.5 rounded-full transition-all duration-500" style="width: ${Math.max(pct, s.count > 0 ? 12 : 0)}%; background-color: ${s.color};"></div>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-
-      // 4. Team Leaderboard & Accountability Table
-      const teamTbody = document.getElementById('bigin-team-tbody');
-      if (teamTbody) {
-        teamTbody.innerHTML = data.team_breakdown.map(u => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="py-2.5 px-3">
-              <div class="font-bold text-slate-900">${u.name}</div>
-            </td>
-            <td class="py-2.5 px-3 text-slate-500 font-medium">${u.role}</td>
-            <td class="py-2.5 px-3 font-semibold text-slate-800">${u.initiatives}</td>
-            <td class="py-2.5 px-3 font-bold text-emerald-700">${u.secured}</td>
-            <td class="py-2.5 px-3 text-slate-600 font-medium">${u.tasks}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-800">${u.win_rate}%</td>
-          </tr>
-        `).join('');
-      }
-
-      // 5. Channel Distribution
-      const chContainer = document.getElementById('bigin-channels-container');
-      if (chContainer) {
-        const totalTouches = data.channels.reduce((acc, c) => acc + c.count, 0) || 1;
-        if (data.channels.length === 0) {
-          chContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No communication touchpoints logged yet.</div>`;
-        } else {
-          chContainer.innerHTML = data.channels.map(c => {
-            const pct = Math.round((c.count / totalTouches) * 100);
-            return `
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="font-medium text-slate-700">${c.channel}</span>
-                  <span class="font-bold text-slate-900">${c.count} (${pct}%)</span>
-                </div>
-                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div class="h-2 rounded-full bg-teal-700 transition-all" style="width: ${Math.max(pct, 5)}%;"></div>
-                </div>
-              </div>
-            `;
-          }).join('');
-        }
-      }
-
-      // 5b. Contribution mix: per type, partnerships in discussion / onboarded, and what has been received
-      const dtContainer = document.getElementById('bigin-donation-types-container');
-      if (dtContainer) {
-        const mix = data.contribution_mix || [];
-        const fmtINR = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
-        if (!mix.length) {
-          dtContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No contribution types recorded yet.</div>`;
-        } else {
-          const maxN = Math.max(1, ...mix.map(m => m.discussing + m.onboarded + m.closed));
-          dtContainer.innerHTML = mix.map(m => {
-            const total = m.discussing + m.onboarded + m.closed;
-            const received = [];
-            if (m.received_qty) received.push(`${m.received_qty.toLocaleString('en-IN')} ${m.unit && m.unit !== 'INR' && m.unit !== 'hours' ? m.unit : 'items'}`);
-            if (m.received_amount) received.push(fmtINR(m.received_amount));
-            if (m.received_hours) received.push(`${m.received_hours.toLocaleString('en-IN')} hrs`);
-            const w = (n) => `${(n / maxN) * 100}%`;
-            return `
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="font-medium text-slate-700">${this.contributionChip(m.type)}</span>
-                  <span class="font-bold text-slate-900">${total}</span>
-                </div>
-                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex" title="Onboarded ${m.onboarded} · In discussion ${m.discussing} · Closed ${m.closed}">
-                  <div class="h-2 bg-emerald-600" style="width:${w(m.onboarded)}"></div>
-                  <div class="h-2 bg-indigo-400" style="width:${w(m.discussing)}"></div>
-                  <div class="h-2 bg-slate-300" style="width:${w(m.closed)}"></div>
-                </div>
-                <div class="flex justify-between text-[10px] text-slate-500">
-                  <span>${m.onboarded} onboarded · ${m.discussing} in discussion${m.closed ? ` · ${m.closed} closed` : ''}</span>
-                  <span class="font-semibold text-emerald-700">${received.length ? 'Received: ' + received.join(', ') : ''}</span>
-                </div>
-              </div>`;
-          }).join('') + (data.contribution_not_specified
-            ? `<div class="text-[10px] text-slate-400 pt-2 border-t border-slate-100">${data.contribution_not_specified} partnerships don't have a contribution type yet. Set it on the record.</div>`
-            : '');
-        }
-      }
-
-      // 6. How partners were reached (outreach channel of each partnership)
-      const srcContainer = document.getElementById('bigin-sources-container');
-      if (srcContainer) {
-        const known = data.reach_known || 0, totalP = data.reach_total || 0;
-        const sub = document.getElementById('bigin-sources-sub');
-        if (sub) sub.textContent = `Outreach channel per partnership · known for ${known} of ${totalP} (Email + Call counts under both)`;
-        if (!data.sources.length) {
-          srcContainer.innerHTML = `<div class="py-6 text-center text-slate-400">No outreach channels recorded yet.</div>`;
-        } else {
-          srcContainer.innerHTML = data.sources.map(s => {
-            const pct = Math.round((s.count / (known || 1)) * 100);
-            return `
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="font-medium text-slate-700">${s.source}</span>
-                  <span class="font-bold text-slate-900">${s.count} <span class="font-normal text-slate-400">(${pct}%)</span></span>
-                </div>
-                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div class="h-2 rounded-full bg-blue-600 transition-all" style="width: ${Math.max(pct, 3)}%;"></div>
-                </div>
-              </div>`;
-          }).join('');
-        }
-      }
-
-      // 7. Comprehensive Detailed Records Table
-      const dealsTbody = document.getElementById('bigin-deals-report-tbody');
-      const badge = document.getElementById('bigin-total-deals-badge');
-      const filteredReportDeals = data.deals || [];
-      if (badge) badge.textContent = `${filteredReportDeals.length} Partnerships`;
-
-      if (dealsTbody) {
-        if (filteredReportDeals.length === 0) {
-          dealsTbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No partnerships found.</td></tr>`;
-        } else {
-          dealsTbody.innerHTML = filteredReportDeals.map(d => `
-            <tr class="hover:bg-slate-50 transition">
-              <td class="py-2.5 px-3 font-semibold text-slate-900">
-                <a href="javascript:void(0)" onclick="App.openRecordDetail('${d.id}')" class="hover:text-teal-700 hover:underline">
-                  ${d.title}
-                </a>
-              </td>
-              <td class="py-2.5 px-3 text-slate-700 font-medium">${d.company_name || '—'}</td>
-              <td class="py-2.5 px-3 text-slate-600">${d.first_name ? `${d.first_name} ${d.last_name || ''}` : '—'}</td>
-              <td class="py-2.5 px-3">${this.getDonationBadgeHtml(d)}</td>
-              <td class="py-2.5 px-3">
-                <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${d.pipeline_name}</span>
-              </td>
-              <td class="py-2.5 px-3">
-                <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold" style="background-color: ${d.stage_color}20; color: ${d.stage_color};">
-                  ${d.stage_name}
-                </span>
-              </td>
-              <td class="py-2.5 px-3 text-slate-600 font-medium">${d.owner_name || 'To Confirm'}</td>
-              <td class="py-2.5 px-3 text-slate-500">${d.closing_date}</td>
-            </tr>
-          `).join('');
-        }
-      }
-
-      // 8. Global Audit Log Table (Date & Time)
-      const auditTbody = document.getElementById('bigin-audit-log-tbody');
-      const auditBadge = document.getElementById('bigin-audit-count-badge');
-      if (auditTbody) {
-        const audits = await API.getAudits({ limit: 50 }).catch(() => []);
-        if (auditBadge) auditBadge.textContent = `${audits.length} Events`;
-        if (audits.length === 0) {
-          auditTbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No audit events recorded yet. Actions like stage updates, emails, tasks, and documents appear here with exact date &amp; time.</td></tr>`;
-        } else {
-          auditTbody.innerHTML = audits.map(a => `
-            <tr class="hover:bg-slate-50 transition">
-              <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${this._formatDateTimeIST(a.at)}</td>
-              <td class="py-2.5 px-3 font-medium text-slate-800">${this._escapeHtml(a.user_name || 'System')}</td>
-              <td class="py-2.5 px-3"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${this._escapeHtml(a.action)}</span></td>
-              <td class="py-2.5 px-3 text-slate-600 uppercase text-[10px] font-semibold">${this._escapeHtml(a.entity)}</td>
-              <td class="py-2.5 px-3 text-slate-600">${this._escapeHtml(this._formatAuditDiffText(a.diff) || '—')}</td>
-            </tr>
-          `).join('');
-        }
-      }
-    } catch (e) {
-      console.error('Error rendering Zoho Bigin reports:', e);
+  // Period presets. Financial year runs April–March (India).
+  reportRange(preset) {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const iso = (d) => this._localIso(d);
+    const minus = (n) => { const d = new Date(t); d.setDate(d.getDate() - n); return d; };
+    const fyStartYear = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1;
+    switch (preset) {
+      case '7d': return { from: iso(minus(6)), to: iso(t) };
+      case '90d': return { from: iso(minus(89)), to: iso(t) };
+      case 'month': return { from: iso(new Date(t.getFullYear(), t.getMonth(), 1)), to: iso(t) };
+      case 'lastmonth': return { from: iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)), to: iso(new Date(t.getFullYear(), t.getMonth(), 0)) };
+      case 'quarter': { const q = Math.floor(t.getMonth() / 3) * 3; return { from: iso(new Date(t.getFullYear(), q, 1)), to: iso(t) }; }
+      case 'fy': return { from: iso(new Date(fyStartYear, 3, 1)), to: iso(t) };
+      case 'lastfy': return { from: iso(new Date(fyStartYear - 1, 3, 1)), to: iso(new Date(fyStartYear, 2, 31)) };
+      case 'all': return { from: '', to: '' };
+      case 'custom': return {
+        from: document.getElementById('rep-from')?.value || iso(minus(29)),
+        to: document.getElementById('rep-to')?.value || iso(t) };
+      default: return { from: iso(minus(29)), to: iso(t) };
     }
+  },
+
+  onReportPeriodChange() {
+    const preset = document.getElementById('rep-period')?.value || '30d';
+    const custom = document.getElementById('rep-custom');
+    if (custom) { custom.classList.toggle('hidden', preset !== 'custom'); custom.classList.toggle('flex', preset === 'custom'); }
+    if (preset === 'custom') {
+      const r = this.reportRange(this._lastReportRange ? 'custom' : '30d');
+      const f = document.getElementById('rep-from'), to = document.getElementById('rep-to');
+      if (f && !f.value) f.value = (this._lastReportRange && this._lastReportRange.from) || r.from;
+      if (to && !to.value) to.value = (this._lastReportRange && this._lastReportRange.to) || r.to;
+    }
+    this.renderReports();
+  },
+
+  _initReportFilters() {
+    const saved = (() => { try { return JSON.parse(localStorage.getItem('sama_crm_reports') || '{}'); } catch (e) { return {}; } })();
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const pipeSel = document.getElementById('rep-pipeline');
+    if (pipeSel) {
+      const cur = pipeSel.value || saved.pipeline || 'all';
+      pipeSel.innerHTML = `<option value="all">All pipelines</option>` + this.pipelines.map(p => `<option value="${p.id}">${this._escapeHtml(p.name)}</option>`).join('');
+      pipeSel.value = [...pipeSel.options].some(o => o.value === cur) ? cur : 'all';
+    }
+    const ownerSel = document.getElementById('rep-owner');
+    document.getElementById('rep-owner-wrap')?.classList.toggle('hidden', !!isMember);
+    if (ownerSel && !isMember) {
+      const cur = ownerSel.value || saved.owner || 'all';
+      ownerSel.innerHTML = `<option value="all">Everyone</option>` + this.users.filter(u => u.is_active !== false && u.is_active !== 0)
+        .map(u => `<option value="${u.id}">${this._escapeHtml(u.name)}</option>`).join('');
+      ownerSel.value = [...ownerSel.options].some(o => o.value === cur) ? cur : 'all';
+    }
+    const period = document.getElementById('rep-period');
+    if (period && !this._reportFiltersReady) {
+      if (saved.period) period.value = saved.period;
+      if (saved.period === 'custom') {
+        document.getElementById('rep-from').value = saved.from || '';
+        document.getElementById('rep-to').value = saved.to || '';
+        document.getElementById('rep-custom')?.classList.remove('hidden');
+        document.getElementById('rep-custom')?.classList.add('flex');
+      }
+    }
+    this._reportFiltersReady = true;
+  },
+
+  async renderReports() {
+    this._initReportFilters();
+    const preset = document.getElementById('rep-period')?.value || '30d';
+    const range = this.reportRange(preset);
+    this._lastReportRange = range;
+    const pipeline = document.getElementById('rep-pipeline')?.value || 'all';
+    const isMember = this.currentUser && this.currentUser.role === 'Member';
+    const owner = isMember ? this.currentUser.id : (document.getElementById('rep-owner')?.value || 'all');
+    try { localStorage.setItem('sama_crm_reports', JSON.stringify({ period: preset, pipeline, owner, from: range.from, to: range.to })); } catch (e) {}
+    const body = document.getElementById('rep-body');
+    body?.classList.add('opacity-60');
+    const token = (this._reportReq = (this._reportReq || 0) + 1);
+    try {
+      const data = await API.getAnalytics({ date_from: range.from, date_to: range.to, pipeline_id: pipeline, owner_id: owner });
+      if (token !== this._reportReq) return;   // a newer filter change is already loading
+      this.reportData = data;
+      this._reportShown = 50;
+      this.renderReportHeader(data, preset);
+      this.renderReportKpis(data);
+      this.renderReportTrend(data);
+      this.renderReportHealth(data);
+      this.renderReportFunnel(data);
+      this.renderReportTeam(data);
+      this.renderReportMix(data);
+      this.renderReportBars('rep-channels', data.channels.map(c => ({ label: c.channel, count: c.count })), '#0f766e', 'No conversations logged in this period.');
+      const rm = data.reach_meta || {};
+      const sub = document.getElementById('rep-reach-sub');
+      if (sub) sub.textContent = `${rm.started || 0} records first contacted in the period · channel known for ${rm.known || 0} · Email + Call counts under both`;
+      this.renderReportBars('rep-reach', data.reach.map(c => ({ label: c.channel, count: c.count })), '#2563eb', 'No new prospects in this period.', rm.known || 0);
+      this.renderReportReasons(data);
+      this.renderReportSpeed(data);
+      this.renderReportTop(data);
+      this.renderReportRecords();
+      this.renderReportAudit();
+    } catch (e) {
+      console.error('Reports failed:', e);
+      this.showToast(e.message || 'Could not load reports', null, true);
+    } finally {
+      if (token === this._reportReq) body?.classList.remove('opacity-60');
+    }
+  },
+
+  _fmtDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  },
+  _num(n) { return Number(n || 0).toLocaleString('en-IN'); },
+
+  renderReportHeader(data, preset) {
+    const el = document.getElementById('rep-period-label');
+    if (!el) return;
+    const p = data.period;
+    const scope = [data.filters.pipeline_id === 'all' ? 'All pipelines' : this.pipelineName(data.filters.pipeline_id),
+                   data.filters.owner_id === 'all' ? 'everyone' : (this.getUser(data.filters.owner_id).name || '')].join(' · ');
+    el.textContent = p.all_time
+      ? `All time (${this._fmtDate(p.from)} – ${this._fmtDate(p.to)}) · ${scope}`
+      : `${this._fmtDate(p.from)} – ${this._fmtDate(p.to)} (${p.days} days) · compared with ${this._fmtDate(p.previous_from)} – ${this._fmtDate(p.previous_to)} · ${scope}`;
+  },
+
+  renderReportKpis(data) {
+    const box = document.getElementById('rep-kpis');
+    if (!box) return;
+    const k = data.kpis;
+    const delta = (x) => {
+      if (data.period.all_time || x.previous === null || x.previous === undefined) return '';
+      if (x.change_pct === null || x.change_pct === undefined) {
+        return x.value > 0
+          ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700" title="None in the previous period">▲ new</span>`
+          : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500" title="None in either period">no change</span>`;
+      }
+      const up = x.change_pct > 0, flat = x.change_pct === 0;
+      const cls = flat ? 'bg-slate-100 text-slate-600' : up ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700';
+      return `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${cls}" title="Previous period: ${this._num(x.previous)}">${flat ? '±' : up ? '▲' : '▼'} ${Math.abs(x.change_pct)}%</span>`;
+    };
+    const received = [];
+    if (k.devices.value) received.push(`${this._num(k.devices.value)} devices`);
+    if (k.funds.value) received.push(`₹${this._num(k.funds.value)}`);
+    if (k.hours.value) received.push(`${this._num(k.hours.value)} hrs`);
+    const cards = [
+      { label: 'New prospects', v: k.new_prospects, tip: 'Records whose first contact falls in the period', color: '#f59e0b' },
+      { label: 'Conversations', v: k.conversations, tip: 'Emails, calls, LinkedIn / WhatsApp messages and first outreach logged (meetings counted separately)', color: '#0f766e' },
+      { label: 'Meetings held', v: k.meetings, tip: 'Meetings dated in the period and not planned / cancelled', color: '#6366f1' },
+      { label: 'Partners onboarded', v: k.partners_onboarded, tip: 'First contribution received (or onboarding date) in the period', color: '#059669',
+        sub: `${this._num(k.partners_total.value)} partners in total` },
+      { label: 'Contributions received', v: k.contributions, tip: 'Contributions recorded with a received date in the period', color: '#0891b2',
+        sub: received.join(' · ') || (k.contributions.value ? 'recorded without quantities' : 'none in this period') },
+      { label: 'Active pipeline', v: k.active_pipeline, tip: 'Records in an active stage today', color: '#334155',
+        sub: `${this._num(data.health.hot)} hot · ${this._num(data.health.warm)} warm`, today: true },
+    ];
+    box.innerHTML = cards.map(c => `
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 relative overflow-hidden" title="${this._escapeHtml(c.tip)}">
+        <div class="absolute inset-x-0 top-0 h-1" style="background:${c.color}"></div>
+        <div class="text-[11px] font-semibold text-slate-500">${c.label}${c.today ? ' <span class="font-normal text-slate-400">· today</span>' : ''}</div>
+        <div class="flex items-end justify-between mt-1.5">
+          <div class="text-2xl font-extrabold text-slate-900">${this._num(c.v.value)}</div>
+          ${c.today ? '' : delta(c.v)}
+        </div>
+        <div class="text-[10px] text-slate-400 mt-1 truncate">${c.sub || (data.period.all_time || c.v.previous === null ? '&nbsp;' : `previous period: ${this._num(c.v.previous)}`)}</div>
+      </div>`).join('');
+  },
+
+  renderReportTrend(data) {
+    const box = document.getElementById('rep-trend');
+    if (!box) return;
+    const t = data.trend, labels = t.labels;
+    const defs = [
+      { key: 'conversations', name: 'Conversations', color: '#0f766e' },
+      { key: 'meetings', name: 'Meetings held', color: '#6366f1' },
+      { key: 'new_prospects', name: 'New prospects', color: '#f59e0b' },
+      { key: 'contributions', name: 'Contributions', color: '#059669' },
+    ];
+    const hidden = this._trendHidden || (this._trendHidden = {});
+    const legend = document.getElementById('rep-trend-legend');
+    if (legend) legend.innerHTML = defs.map(d => `<button type="button" onclick="App._trendHidden['${d.key}']=!App._trendHidden['${d.key}'];App.renderReportTrend(App.reportData)"
+        class="flex items-center gap-1.5 ${hidden[d.key] ? 'opacity-40' : ''}"><span class="w-3 h-1.5 rounded" style="background:${d.color}"></span>${d.name} <b class="text-slate-700">${this._num(t.series[d.key].reduce((a, b) => a + b, 0))}</b></button>`).join('');
+    const sub = document.getElementById('rep-trend-sub');
+    if (sub) sub.textContent = `Per ${t.unit} · click a series to show or hide it`;
+    if (!labels.length) { box.innerHTML = '<div class="py-10 text-center text-slate-400 text-xs">No data</div>'; return; }
+    const W = 760, H = 220, L = 34, R = 10, T = 10, B = 26;
+    const shown = defs.filter(d => !hidden[d.key]);
+    const max = Math.max(1, ...shown.flatMap(d => t.series[d.key]));
+    const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
+    const x = (i) => L + (labels.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (labels.length - 1));
+    const y = (v) => T + (H - T - B) * (1 - v / nice);
+    const fmt = (iso) => {
+      const d = new Date(iso + 'T00:00:00');
+      return t.unit === 'month' ? d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    };
+    const every = Math.max(1, Math.ceil(labels.length / 8));
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Activity over time">`;
+    for (let i = 0; i <= 4; i++) {
+      const v = nice * i / 4, yy = y(v);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#eef2f6"/><text x="${L - 6}" y="${yy + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${Math.round(v)}</text>`;
+    }
+    labels.forEach((l, i) => { if (i % every === 0 || (i === labels.length - 1 && (labels.length - 1) % every >= Math.ceil(every / 2))) svg += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#94a3b8">${fmt(l)}</text>`; });
+    const bw = Math.max(2, Math.min(14, (W - L - R) / labels.length * 0.35));
+    shown.forEach(d => {
+      const vals = t.series[d.key];
+      if (d.key === 'contributions') {
+        vals.forEach((v, i) => { if (v) svg += `<rect x="${x(i) - bw / 2}" y="${y(v)}" width="${bw}" height="${H - B - y(v)}" rx="2" fill="${d.color}" opacity=".8"><title>${fmt(labels[i])}: ${v} contribution(s)</title></rect>`; });
+        return;
+      }
+      svg += `<polyline fill="none" stroke="${d.color}" stroke-width="2" stroke-linejoin="round" points="${vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>`;
+      vals.forEach((v, i) => { svg += `<circle cx="${x(i)}" cy="${y(v)}" r="${labels.length > 60 ? 1.5 : 3}" fill="#fff" stroke="${d.color}" stroke-width="1.5"><title>${fmt(labels[i])}: ${v} ${d.name.toLowerCase()}</title></circle>`; });
+    });
+    box.innerHTML = svg + '</svg>';
+  },
+
+  renderReportHealth(data) {
+    const box = document.getElementById('rep-health');
+    if (!box) return;
+    const h = data.health;
+    const colors = { '0-7 days': '#059669', '8-14 days': '#84cc16', '15-30 days': '#f59e0b', '31+ days': '#ef4444', 'No activity yet': '#94a3b8' };
+    const total = Math.max(1, h.active);
+    const bar = h.last_activity_age.map(a => a.count ? `<div style="width:${a.count * 100 / total}%;background:${colors[a.label]}" title="${a.label}: ${a.count}"></div>` : '').join('');
+    const item = (label, n, cls, hint) => `<div class="flex items-center justify-between py-1.5" title="${hint}"><span class="text-slate-600">${label}</span><span class="font-bold ${n ? cls : 'text-slate-400'}">${this._num(n)}</span></div>`;
+    box.innerHTML = `
+      <div class="flex items-end justify-between mb-2"><div class="text-3xl font-extrabold text-slate-900">${this._num(h.active)}</div><div class="text-[11px] text-slate-500">active records</div></div>
+      <div class="flex h-2.5 rounded-full overflow-hidden bg-slate-100 mb-2">${bar}</div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-500 mb-3">
+        ${h.last_activity_age.map(a => `<div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${colors[a.label]}"></span>${a.label}: <b class="text-slate-700">${a.count}</b></div>`).join('')}
+      </div>
+      <div class="text-xs divide-y divide-slate-100 border-t border-slate-100">
+        ${item(`Gone quiet (no contact for ${h.quiet_after_days}+ days)`, h.gone_quiet, 'text-rose-600', 'Set the number of days in Settings')}
+        ${item('Next step overdue', h.overdue_next_steps, 'text-amber-600', 'Next-step date before today')}
+        ${item('Tasks overdue', h.overdue_tasks, 'text-amber-600', 'Pending tasks due before today')}
+        ${item('Waiting on leadership', h.leadership_asks, 'text-indigo-600', 'Records flagged as needing leadership input')}
+      </div>`;
+  },
+
+  renderReportFunnel(data) {
+    const box = document.getElementById('rep-funnel');
+    const sub = document.getElementById('rep-funnel-sub');
+    const m = data.funnel_meta;
+    if (sub) sub.textContent = `${m.started} records first contacted in the period, by the furthest step reached · ${m.closed_or_not_now} since closed or set to "not now"`;
+    if (!box) return;
+    const top = Math.max(1, data.funnel[0] ? data.funnel[0].count : 1);
+    const shades = ['#94a3b8', '#64748b', '#0ea5e9', '#8b5cf6', '#10b981', '#047857'];
+    box.innerHTML = data.funnel.map((f, i) => `
+      <div>
+        <div class="flex items-center justify-between text-xs mb-1">
+          <span class="font-semibold text-slate-700">${this._escapeHtml(f.name)}</span>
+          <span class="text-slate-500"><b class="text-slate-900">${this._num(f.count)}</b>${f.from_previous_pct !== null ? ` · <span title="Of the previous step">${f.from_previous_pct}% →</span>` : ''}</span>
+        </div>
+        <div class="h-6 bg-slate-100 rounded-md overflow-hidden"><div class="h-6 rounded-md flex items-center justify-end pr-2 text-[10px] font-bold text-white"
+          style="width:${Math.max(f.count ? 4 : 0, f.count * 100 / top)}%;background:${shades[i % shades.length]}">${f.of_started_pct !== null && f.count ? f.of_started_pct + '%' : ''}</div></div>
+      </div>`).join('') || '<div class="text-slate-400 text-xs">No records</div>';
+  },
+
+  renderReportTeam(data) {
+    const box = document.getElementById('rep-team');
+    if (!box) return;
+    if (!data.team.length) { box.innerHTML = '<div class="py-6 text-center text-slate-400 text-xs">No records for this selection.</div>'; return; }
+    const maxAct = Math.max(1, ...data.team.map(r => r.conversations + r.meetings));
+    const c = (n, cls = 'text-slate-800') => `<td class="py-2 px-2 text-right ${n ? cls : 'text-slate-300'} font-semibold">${this._num(n)}</td>`;
+    box.innerHTML = `<table class="w-full text-xs">
+      <thead class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-200"><tr>
+        <th class="py-2 px-2 text-left">Owner</th><th class="py-2 px-2 text-left w-1/4">Activity</th>
+        <th class="py-2 px-2 text-right" title="Conversations logged in the period">Conv.</th><th class="py-2 px-2 text-right">Meetings</th>
+        <th class="py-2 px-2 text-right" title="First contacted in the period">New</th><th class="py-2 px-2 text-right">Onboarded</th>
+        <th class="py-2 px-2 text-right" title="Active records today">Active</th><th class="py-2 px-2 text-right">Gone quiet</th><th class="py-2 px-2 text-right">Overdue tasks</th></tr></thead>
+      <tbody class="divide-y divide-slate-100">${data.team.map(r => `<tr class="hover:bg-slate-50">
+        <td class="py-2 px-2 font-semibold text-slate-900 whitespace-nowrap">${this._escapeHtml(r.name)}</td>
+        <td class="py-2 px-2"><div class="flex h-2 rounded-full overflow-hidden bg-slate-100">
+          <div style="width:${r.conversations * 100 / maxAct}%;background:#0f766e" title="${r.conversations} conversations"></div>
+          <div style="width:${r.meetings * 100 / maxAct}%;background:#6366f1" title="${r.meetings} meetings"></div></div></td>
+        ${c(r.conversations)}${c(r.meetings, 'text-indigo-700')}${c(r.new_prospects, 'text-amber-700')}${c(r.partners_onboarded, 'text-emerald-700')}
+        ${c(r.active)}${c(r.gone_quiet, 'text-rose-600')}${c(r.overdue_tasks, 'text-amber-600')}</tr>`).join('')}</tbody></table>`;
+  },
+
+  renderReportMix(data) {
+    const box = document.getElementById('rep-mix');
+    if (!box) return;
+    const mix = data.contribution_mix || [];
+    if (!mix.length) { box.innerHTML = '<div class="py-6 text-center text-slate-400 text-xs">No contribution types recorded yet.</div>'; return; }
+    const maxN = Math.max(1, ...mix.map(m => m.active + m.onboarded + m.closed));
+    box.innerHTML = mix.map(m => {
+      const total = m.active + m.onboarded + m.closed;
+      const rec = [];
+      if (m.received_qty) rec.push(`${this._num(m.received_qty)} ${m.unit && !['INR', 'hours'].includes(m.unit) ? m.unit : 'items'}`);
+      if (m.received_amount) rec.push(`₹${this._num(m.received_amount)}`);
+      if (m.received_hours) rec.push(`${this._num(m.received_hours)} hrs`);
+      const w = (n) => `${n * 100 / maxN}%`;
+      return `<div class="space-y-1">
+        <div class="flex items-center justify-between text-xs">${this.contributionChip(m.type)}<b class="text-slate-900">${total}</b></div>
+        <div class="flex h-2 rounded-full overflow-hidden bg-slate-100" title="${m.onboarded} partners · ${m.active} active · ${m.closed} closed">
+          <div style="width:${w(m.onboarded)};background:#059669"></div><div style="width:${w(m.active)};background:#818cf8"></div><div style="width:${w(m.closed)};background:#cbd5e1"></div></div>
+        <div class="flex justify-between text-[10px] text-slate-500"><span>${m.onboarded} partners · ${m.active} active${m.closed ? ` · ${m.closed} closed` : ''}</span>
+          <span class="font-semibold text-emerald-700">${rec.length ? 'Received: ' + rec.join(', ') : ''}</span></div></div>`;
+    }).join('') + (data.contribution_not_specified ? `<div class="text-[10px] text-slate-400 pt-2 border-t border-slate-100">${data.contribution_not_specified} records have no contribution type yet.</div>` : '');
+  },
+
+  renderReportBars(id, rows, color, empty, denominator) {
+    const box = document.getElementById(id);
+    if (!box) return;
+    if (!rows.length) { box.innerHTML = `<div class="py-6 text-center text-slate-400 text-xs">${empty}</div>`; return; }
+    const total = denominator || rows.reduce((a, r) => a + r.count, 0) || 1;
+    const max = Math.max(1, ...rows.map(r => r.count));
+    box.innerHTML = rows.map(r => `<div class="space-y-1">
+      <div class="flex items-center justify-between text-xs"><span class="font-medium text-slate-700">${this._escapeHtml(r.label)}</span>
+        <span><b class="text-slate-900">${this._num(r.count)}</b> <span class="text-slate-400">${Math.round(r.count * 100 / total)}%</span></span></div>
+      <div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-2 rounded-full" style="width:${Math.max(3, r.count * 100 / max)}%;background:${color}"></div></div></div>`).join('');
+  },
+
+  renderReportReasons(data) {
+    const box = document.getElementById('rep-reasons');
+    if (!box) return;
+    const rows = data.reasons || [];
+    if (!rows.length) { box.innerHTML = '<div class="py-6 text-center text-slate-400 text-xs">No declined or "not now" records.</div>'; return; }
+    const total = rows.reduce((a, r) => a + r.count, 0);
+    box.innerHTML = rows.slice(0, 8).map(r => `<div class="flex items-start justify-between gap-3 text-xs py-1">
+        <span class="text-slate-700 leading-snug">${this._escapeHtml(r.reason)}</span>
+        <span class="shrink-0 text-right"><b class="text-slate-900">${r.count}</b>
+          <span class="block text-[10px] text-slate-400">${[r.closed ? `${r.closed} declined` : '', r.not_now ? `${r.not_now} not now` : ''].filter(Boolean).join(' · ')}</span></span></div>`).join('')
+      + (rows.length > 8 ? `<div class="text-[10px] text-slate-400 pt-1">+ ${rows.length - 8} other reasons (${total} records in total)</div>` : '');
+  },
+
+  renderReportSpeed(data) {
+    const box = document.getElementById('rep-speed');
+    if (!box) return;
+    const s = data.speed;
+    box.innerHTML = s.partners_measured ? `
+      <div class="grid grid-cols-2 gap-3">
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100"><div class="text-[11px] text-emerald-800">Median</div><div class="text-2xl font-extrabold text-emerald-900">${s.median_days} <span class="text-sm font-semibold">days</span></div></div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-600">Average</div><div class="text-2xl font-extrabold text-slate-900">${s.avg_days} <span class="text-sm font-semibold">days</span></div></div>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-3">Based on ${s.partners_measured} partner${s.partners_measured === 1 ? '' : 's'} with a recorded contribution and a known first-contact date. Record contributions on partners to make this more accurate.</p>`
+      : '<div class="py-6 text-center text-slate-400 text-xs">No partner has both a first-contact date and a recorded contribution yet.</div>';
+  },
+
+  renderReportTop(data) {
+    const box = document.getElementById('rep-top');
+    if (!box) return;
+    const rows = data.top_active || [];
+    box.innerHTML = rows.length ? rows.map(r => `<button type="button" onclick="App.openRecordDetail('${r.id}')" class="w-full flex items-center justify-between py-2 text-left hover:bg-slate-50 rounded px-1">
+        <span class="min-w-0"><span class="block text-xs font-semibold text-slate-900 truncate">${this._escapeHtml(r.name)}</span>
+          <span class="block text-[10px] text-slate-400 truncate">${this._escapeHtml(r.stage || '')} · ${this._escapeHtml(r.owner || 'To confirm')}</span></span>
+        <span class="shrink-0 text-[11px] text-slate-600"><b>${r.conversations}</b> conv · <b class="text-indigo-700">${r.meetings}</b> mtg</span></button>`).join('')
+      : '<div class="py-6 text-center text-slate-400 text-xs">No activity logged in this period.</div>';
+  },
+
+  _filteredReportRecords() {
+    const data = this.reportData;
+    if (!data) return [];
+    const q = (document.getElementById('rep-rec-search')?.value || '').trim().toLowerCase();
+    const status = document.getElementById('rep-rec-status')?.value || 'all';
+    const sort = document.getElementById('rep-rec-sort')?.value || 'activity';
+    let rows = data.records.filter(r => {
+      if (status === 'period' && !(r.conversations_in_period || r.meetings_in_period)) return false;
+      if (!['all', 'period'].includes(status) && r.stage_type !== status) return false;
+      if (!q) return true;
+      return [r.title, r.company_name, r.owner_name, r.stage_name, ...(r.contribution_types || [])].some(v => (v || '').toLowerCase().includes(q));
+    });
+    const by = {
+      activity: (a, b) => (b.meetings_in_period * 2 + b.conversations_in_period) - (a.meetings_in_period * 2 + a.conversations_in_period) || (b.last_activity || '').localeCompare(a.last_activity || ''),
+      last: (a, b) => (b.last_activity || '').localeCompare(a.last_activity || ''),
+      started: (a, b) => (b.started || '').localeCompare(a.started || ''),
+      name: (a, b) => (a.company_name || a.title || '').localeCompare(b.company_name || b.title || ''),
+    };
+    return rows.sort(by[sort] || by.activity);
+  },
+
+  renderReportRecords() {
+    const tbody = document.getElementById('rep-records');
+    if (!tbody || !this.reportData) return;
+    const rows = this._filteredReportRecords();
+    const shown = rows.slice(0, this._reportShown || 50);
+    const sub = document.getElementById('rep-records-sub');
+    if (sub) sub.textContent = `${rows.length} of ${this.reportData.records.length} records · "In period" = conversations and meetings in the selected period`;
+    tbody.innerHTML = shown.length ? shown.map(r => `<tr class="hover:bg-slate-50 cursor-pointer" onclick="App.openRecordDetail('${r.id}')">
+        <td class="py-2 px-3"><div class="font-semibold text-slate-900">${this._escapeHtml(r.company_name || r.title)}</div>
+          ${r.company_name && r.title !== r.company_name ? `<div class="text-[10px] text-slate-400">${this._escapeHtml(r.title)}</div>` : ''}</td>
+        <td class="py-2 px-3"><div class="flex flex-wrap gap-1">${this.getDonationBadgeHtml(r)}</div></td>
+        <td class="py-2 px-3 text-slate-600 whitespace-nowrap">${this._escapeHtml(this.pipelineName(r.pipeline_id))}</td>
+        <td class="py-2 px-3"><span class="inline-flex px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap" style="background:${r.stage_color || '#94a3b8'}20;color:${r.stage_color || '#475569'}">${this._escapeHtml(r.stage_name || '')}</span></td>
+        <td class="py-2 px-3 text-slate-600 whitespace-nowrap">${this._escapeHtml(r.owner_name || 'To confirm')}</td>
+        <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${this._fmtDate(r.started)}</td>
+        <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${this._fmtDate(r.last_activity)}</td>
+        <td class="py-2 px-3 text-right whitespace-nowrap">${r.conversations_in_period || r.meetings_in_period ? `<b>${r.conversations_in_period}</b> conv · <b class="text-indigo-700">${r.meetings_in_period}</b> mtg` : '<span class="text-slate-300">—</span>'}</td>
+      </tr>`).join('') : '<tr><td colspan="8" class="py-8 text-center text-slate-400">No records match.</td></tr>';
+    const more = document.getElementById('rep-records-more');
+    if (more) more.innerHTML = rows.length > shown.length
+      ? `<button type="button" onclick="App._reportShown=(App._reportShown||50)+100;App.renderReportRecords()" class="text-xs font-semibold text-teal-700 hover:underline">Show more (${rows.length - shown.length} left)</button>` : '';
+  },
+
+  downloadReportCsv() {
+    const rows = this._filteredReportRecords();
+    const p = (this.reportData || {}).period || {};
+    const head = ['Partnership', 'Organisation', 'Contribution type', 'Pipeline', 'Stage', 'Owner', 'Temperature', 'Started', 'Last activity', 'Next step due', 'Conversations in period', 'Meetings in period'];
+    const cell = (v) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = [head.join(',')].concat(rows.map(r => [r.title, r.company_name, (r.contribution_types || []).join('; '), this.pipelineName(r.pipeline_id), r.stage_name,
+      r.owner_name, r.temperature, r.started, r.last_activity, r.next_step_due, r.conversations_in_period, r.meetings_in_period].map(cell).join(',')));
+    const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Sama CRM report ${p.from || ''} to ${p.to || ''}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+
+  async renderReportAudit() {
+    const auditTbody = document.getElementById('bigin-audit-log-tbody');
+    const auditBadge = document.getElementById('bigin-audit-count-badge');
+    if (!auditTbody) return;
+    const audits = await API.getAudits({ limit: 50 }).catch(() => []);
+    if (auditBadge) auditBadge.textContent = `${audits.length} Events`;
+    auditTbody.innerHTML = audits.length ? audits.map(a => `
+      <tr class="hover:bg-slate-50 transition">
+        <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${this._formatDateTimeIST(a.at)}</td>
+        <td class="py-2.5 px-3 font-medium text-slate-800">${this._escapeHtml(a.user_name || 'System')}</td>
+        <td class="py-2.5 px-3"><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${this._escapeHtml(a.action)}</span></td>
+        <td class="py-2.5 px-3 text-slate-600 uppercase text-[10px] font-semibold">${this._escapeHtml(a.entity)}</td>
+        <td class="py-2.5 px-3 text-slate-600">${this._escapeHtml(this._formatAuditDiffText(a.diff) || '—')}</td>
+      </tr>`).join('')
+      : `<tr><td colspan="5" class="py-8 text-center text-slate-400">No changes recorded yet.</td></tr>`;
   },
 
   async renderImpactSection(pipelineId) {

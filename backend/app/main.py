@@ -10,7 +10,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from .config import settings
 from .database import init_db
 from . import models
-from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations, documents, emails, audits, contributions, settings as settings_router, exports, bootstrap
+from .routers import deals, contacts, companies, pipelines, activities, users, reports, ai, auth, integrations, documents, emails, audits, contributions, settings as settings_router, exports, bootstrap, analytics
 from .security import AuthMiddleware
 
 @asynccontextmanager
@@ -58,6 +58,7 @@ app.include_router(contributions.router)
 app.include_router(settings_router.router)
 app.include_router(exports.router)
 app.include_router(bootstrap.router)
+app.include_router(analytics.router)
 
 @app.get("/api/health")
 def health():

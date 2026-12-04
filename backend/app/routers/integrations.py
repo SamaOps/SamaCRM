@@ -156,6 +156,9 @@ def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: O
     if not raw_text:
         raise HTTPException(status_code=400, detail="Conversation text is required")
 
+    with get_db() as _c:
+        from ..services.tracker_sync_service import crm_vocabulary
+        vocab = crm_vocabulary(_c)
     system_instruction = (
         "You are Sama CRM's AI Intelligence Engine. Your job is to extract structured outreach and partnership context "
         "from team tracker updates, meeting notes, call summaries, or WhatsApp conversations.\n"
@@ -164,9 +167,9 @@ def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: O
         "  \"partner_organization\": \"Organization name (or 'General Outreach' if not mentioned)\",\n"
         "  \"contact_name\": \"Contact person's full name (or '' if none)\",\n"
         "  \"initiative_title\": \"Concise title for this partnership initiative\",\n"
-        "  \"donation_type\": \"One of: 'CSR Funds', 'Laptops & Hardware Devices', 'Both (CSR Funds + Laptops)', 'Employee Volunteering / Mentorship', 'Pro Bono / In-Kind Support'\",\n"
+        "  \"donation_type\": \"What they may give, any of: " + vocab["types"].replace('"', "'") + " (comma-separated)\",\n"
         "  \"estimated_grant_amount\": 0,\n"
-        "  \"pipeline_id\": \"corporate\" or \"ngo\" or \"grants\",\n"
+        "  \"pipeline_id\": " + vocab["pipelines"] + ",\n"
         "  \"conversation_summary\": \"Clean 1-2 sentence executive summary of what was discussed\",\n"
         "  \"next_action\": \"Follow-up action item (or '' if none)\",\n"
         "  \"next_action_due_days\": 3\n"
@@ -188,9 +191,9 @@ def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: O
             "partner_organization": "Prospective Partner",
             "contact_name": "",
             "initiative_title": raw_text[:50] + ("..." if len(raw_text) > 50 else ""),
-            "donation_type": "CSR Funds",
+            "donation_type": "",
             "estimated_grant_amount": 0,
-            "pipeline_id": "corporate",
+            "pipeline_id": None,
             "conversation_summary": raw_text,
             "next_action": "Follow up on conversation context",
             "next_action_due_days": 3
@@ -238,31 +241,29 @@ def ingest_conversation_context(payload: ConversationIngestRequest, x_user_id: O
                     contact_id = f"ct_{uuid.uuid4().hex[:6]}"
                     conn.execute("INSERT INTO contacts (id, first_name, last_name, company_id, owner_id) VALUES (?, ?, ?, ?, ?)", (contact_id, first_n, last_n, company_id, owner_id))
 
-            # 3. Create or resolve deal
-            pipe_id = extracted.get("pipeline_id") or "corporate"
-            if pipe_id not in ("corporate", "ngo", "grants"):
-                pipe_id = "corporate"
-            
-            # Default to second stage (Initial Connect & Capability Review or Follow-up)
-            stages = conn.execute("SELECT id FROM stages WHERE pipeline_id = ? ORDER BY stage_order ASC", (pipe_id,)).fetchall()
-            stage_id = stages[1]["id"] if len(stages) > 1 else stages[0]["id"]
-
-            deal_id = f"d_{uuid.uuid4().hex[:6]}"
-            title = extracted.get("initiative_title") or f"{org_name} Partnership"
-            donation_type = extracted.get("donation_type") or "CSR Funds"
-            amount = extracted.get("estimated_grant_amount") or 0
-
+            # 3. The organisation's existing record in that pipeline, or a new one in an active stage
+            from ..services.record_rules import resolve_pipeline, pick_open_stage, contribution_types_for
+            from ..services.partnership_service import donation_label
             from datetime import date, timedelta
-            closing = (date.today() + timedelta(days=30)).isoformat()
-
-            conn.execute("""
-                INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, closing_date, owner_id, source, donation_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (deal_id, title, contact_id, company_id, pipe_id, stage_id, amount, closing, owner_id, payload.source or "Tracker", donation_type))
-            from ..services.partnership_service import infer_contribution_types
-            ai_types = infer_contribution_types(conn, str(donation_type), payload.raw_text[:2000])
-            conn.execute("UPDATE deals SET contribution_types = ?, last_activity_at = ? WHERE id = ?",
-                         (json.dumps(ai_types), date.today().isoformat(), deal_id))
+            pipe_id = resolve_pipeline(conn, extracted.get("pipeline_id"))
+            types = contribution_types_for(conn, str(extracted.get("donation_type") or ""), payload.raw_text[:2000])
+            found = conn.execute("SELECT id FROM deals WHERE company_id = ? AND pipeline_id = ? ORDER BY created_at DESC LIMIT 1",
+                                 (company_id, pipe_id)).fetchone()
+            if found:
+                deal_id = found["id"]
+                conn.execute("UPDATE deals SET last_activity_at = ? WHERE id = ?", (date.today().isoformat(), deal_id))
+            else:
+                stage = pick_open_stage(conn, pipe_id, 2)
+                deal_id = f"d_{uuid.uuid4().hex[:6]}"
+                title = extracted.get("initiative_title") or org_name
+                amount = extracted.get("estimated_grant_amount") or 0
+                closing = (date.today() + timedelta(days=30)).isoformat()
+                conn.execute("""
+                    INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, closing_date, owner_id, source,
+                                       donation_type, contribution_types, last_activity_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (deal_id, title, contact_id, company_id, pipe_id, stage["id"], amount, closing, owner_id,
+                      payload.source or "AI conversation ingest", donation_label(types), json.dumps(types), date.today().isoformat()))
 
         # 4. Record Touchpoint with the actual conversation context
         tp_id = f"tp_{uuid.uuid4().hex[:6]}"

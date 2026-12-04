@@ -102,7 +102,8 @@ def ai_draft_outreach(
 
     sender_name = (actor["name"] if actor else None) or (owner["name"] if owner else "Sama Partnerships Team")
     stage_name = stage["name"] if stage else "Initial Outreach"
-    donation_type = deal_dict.get("donation_type") or "CSR Funds & Refurbished Laptops"
+    from ..services.partnership_service import as_list
+    donation_type = ", ".join(as_list(deal_dict.get("contribution_types"))) or deal_dict.get("donation_type") or "a partnership with Sama"
     initiative_title = deal_dict.get("title") or f"{org_name} x Sama Digital Foundation Partnership"
 
     prompt = f"""
@@ -257,6 +258,12 @@ def ai_parse_contact(payload: AIParseContactRequest):
     Parses unstructured text (email signature, business card, LinkedIn excerpt, bio)
     into structured contact & company fields using Gemini 3.8 Flash.
     """
+    from ..database import get_db
+    from ..services.record_rules import resolve_pipeline
+    with get_db() as conn:
+        pipes = conn.execute("SELECT id, name FROM pipelines ORDER BY sort_order, created_at").fetchall()
+        default_pipe = resolve_pipeline(conn, None)
+    pipe_choices = " or ".join(f"{p['id']} ({p['name']})" for p in pipes)
     prompt = f"""
 Extract contact and organization details from the following raw text:
 \"\"\"{payload.raw_text}\"\"\"
@@ -270,7 +277,7 @@ Return ONLY valid JSON (without markdown fences, comments, or extra text) with t
   "email": "Email address if found, otherwise empty string",
   "phone": "Phone number if found, otherwise empty string",
   "linkedin": "LinkedIn profile URL or handle if found, otherwise empty string",
-  "suggested_pipeline": "corporate",
+  "suggested_pipeline": "one of: {pipe_choices}",
   "summary": "1-sentence summary of the contact and collaboration opportunity"
 }}
 """
@@ -285,6 +292,8 @@ Return ONLY valid JSON (without markdown fences, comments, or extra text) with t
             if clean_res.startswith("json"):
                 clean_res = clean_res[4:].strip()
         data = json.loads(clean_res)
+        sp = str(data.get("suggested_pipeline") or "").split(" ")[0].strip()
+        data["suggested_pipeline"] = sp if sp in {p["id"] for p in pipes} else default_pipe
         return data
     except Exception:
         # Resilient fallback parser
@@ -311,6 +320,6 @@ Return ONLY valid JSON (without markdown fences, comments, or extra text) with t
             "email": email,
             "phone": phone,
             "linkedin": "",
-            "suggested_pipeline": "corporate",
+            "suggested_pipeline": default_pipe,
             "summary": "Extracted from raw text input."
         }

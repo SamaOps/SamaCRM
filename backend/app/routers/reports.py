@@ -9,7 +9,8 @@ def get_metrics(pipeline_id: Optional[str] = None, owner_id: Optional[str] = Non
     actor = resolve_scoped_actor(x_user_id)
     effective_owner = actor["id"] if (actor and actor["is_member"]) else (owner_id if owner_id and owner_id != "all" else None)
     with get_db() as conn:
-        pipe = pipeline_id if (pipeline_id and pipeline_id != "master") else "corporate"
+        from ..services.record_rules import resolve_pipeline
+        pipe = resolve_pipeline(conn, None if pipeline_id in (None, "", "all", "master") else pipeline_id)
 
         deals_query = """
             SELECT d.id, d.title, d.stage_id, s.stage_type, s.name as stage_name, s.color, d.pipeline_id, s.master_group
@@ -86,7 +87,7 @@ def get_metrics(pipeline_id: Optional[str] = None, owner_id: Optional[str] = Non
         }
 
 @router.get("/bigin-summary")
-def get_bigin_reports(pipeline_id: str = "corporate", owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
+def get_bigin_reports(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
     """
     Standard Zoho Bigin CRM Reports and Analytics Engine.
     Automatically scopes to the Member's own records when accessed by a Member,
@@ -96,7 +97,8 @@ def get_bigin_reports(pipeline_id: str = "corporate", owner_id: Optional[str] = 
     effective_owner = actor["id"] if (actor and actor["is_member"]) else (owner_id if owner_id and owner_id != "all" else None)
 
     with get_db() as conn:
-        pipe = pipeline_id if pipeline_id != "all" else "corporate"
+        from ..services.record_rules import resolve_pipeline
+        pipe = resolve_pipeline(conn, None if pipeline_id in (None, "", "all", "master") else pipeline_id)
 
         # 1. Total KPI counters
         if effective_owner:

@@ -69,14 +69,6 @@ ORG_ALIASES = {
     "indiamart": "IndiaMART",
 }
 
-CANONICAL_DONATION_TYPES = {
-    "CSR Funds",
-    "Laptops & Hardware Devices",
-    "Both (CSR Funds + Laptops)",
-    "Employee Volunteering / Mentorship",
-    "Pro Bono / In-Kind Support",
-}
-
 OUTREACH_SIGNAL_KEYWORDS = [
     "outreach", "cold call", "follow-up", "follow up", "followed up", "followed-up",
     "csr", "proposal", "mou", "laptop", "donation", "grant", "fellowship",
@@ -101,23 +93,6 @@ def normalize_org_name(raw_name: str) -> str:
     if lower in ORG_ALIASES:
         return ORG_ALIASES[lower]
     return cleaned
-
-
-def normalize_donation_type(raw_dt: str) -> str:
-    if not raw_dt:
-        return "CSR Funds"
-    if raw_dt in CANONICAL_DONATION_TYPES:
-        return raw_dt
-    low = raw_dt.lower()
-    if "both" in low or ("laptop" in low and "csr" in low) or ("fund" in low and "tech" in low):
-        return "Both (CSR Funds + Laptops)"
-    if "laptop" in low or "hardware" in low or "device" in low or "refurbish" in low:
-        return "Laptops & Hardware Devices"
-    if "volunteer" in low or "mentor" in low:
-        return "Employee Volunteering / Mentorship"
-    if "pro bono" in low or "in-kind" in low or "legal" in low:
-        return "Pro Bono / In-Kind Support"
-    return "CSR Funds"
 
 
 def _get_tracker_connection():
@@ -200,17 +175,38 @@ def _is_relevant_slot(slot: Dict[str, Any], allowed_emails: set) -> bool:
     return any(kw in desc for kw in OUTREACH_SIGNAL_KEYWORDS)
 
 
-def _extract_conversations_with_ai(slot: Dict[str, Any]) -> Dict[str, Any]:
+def crm_vocabulary(conn) -> Dict[str, str]:
+    """The CRM's own lists, for the AI prompt (so new pipelines / types / programmes are used at once)."""
+    from . import lookup_service as lk
+    pipes = conn.execute("SELECT id, name, description FROM pipelines ORDER BY sort_order, created_at").fetchall()
+    stage_lines = []
+    for p in pipes:
+        names = [r["name"] for r in conn.execute(
+            "SELECT name FROM stages WHERE pipeline_id = ? AND stage_type = 'open' ORDER BY stage_order", (p["id"],)).fetchall()]
+        stage_lines.append(f"{p['id']}: " + " | ".join(f"{i + 1} ({n})" for i, n in enumerate(names)))
+    team = [ (u["name"] or "").split(" ")[0] for u in conn.execute("SELECT name FROM users").fetchall() if u.get("name")]
+    return {
+        "pipelines": " or ".join(f'"{p["id"]}" ({p["name"]}{": " + p["description"] if p.get("description") else ""})' for p in pipes),
+        "stages": "; ".join(stage_lines),
+        "types": " | ".join(f'"{v}"' for v in lk.values(conn, "contribution_type")),
+        "programmes": " | ".join(f'"{p["name"]}"' for p in lk.programmes(conn)) or '""',
+        "channels": " | ".join(f'"{v}"' for v in lk.values(conn, "channel")) + ' | "Meeting"',
+        "team": "/".join(t for t in team if t),
+    }
+
+
+def _extract_conversations_with_ai(slot: Dict[str, Any], vocab: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """
     Uses Gemini AI to extract clean, structured external partner conversations
     from a single SamaTracker work slot.
     """
+    vocab = vocab or {}
     system_instruction = (
         "You are Sama CRM's Partner Intelligence Extractor for an Indian social-impact / NGO (Sama).\n"
         "You receive a team member's daily SamaTracker work slot log.\n"
         "Extract ONLY specific, real external partner / corporate CSR / donor / NGO / grant conversations mentioned in the log.\n\n"
         "STRICT RULES:\n"
-        "1. DO NOT extract internal team operations (e.g., Sama website, SamaTracker, Sama CRM, STUB, Canva designs, internal standups, train bookings, Claude, AFE internal sheets, Carona internal mentor calls, Ganesh/Aritro/Aritra/Sahil/Manisha/Soumili/Chelsy internal syncs).\n"
+        "1. DO NOT extract internal team operations (e.g., Sama website, SamaTracker, Sama CRM, STUB, Canva designs, internal standups, train bookings, Claude, AFE internal sheets, Carona internal mentor calls, " + (vocab.get("team") or "team") + " internal syncs).\n"
         "2. DO NOT create 20 blank entries from a mass cold-blast list like 'Sent 19 new outreach mails (Teradata, CAMS, Network18...)' or '21 follow-ups (GEDU, Celebal...)' where no individual reply, call outcome, meeting, or named POC conversation happened.\n"
         "3. DO extract EVERY named external organization or POC where a concrete interaction happened: a phone call (answered, callback, voicemail/no answer with POC name/phone), meeting held/scheduled, email reply, WhatsApp follow-up, proposal sent/reworked, MoU discussion, or referral.\n"
         "4. Output ONLY valid JSON (no markdown backticks) in this schema:\n"
@@ -223,11 +219,11 @@ def _extract_conversations_with_ai(slot: Dict[str, Any]) -> Dict[str, Any]:
         "      \"contact_email\": \"Email if mentioned (or '')\",\n"
         "      \"contact_title\": \"Role/Title like 'CSR', 'IT Head', 'CIO' (or '')\",\n"
         "      \"initiative_title\": \"Concise partnership initiative title (e.g. 'Qualcomm - Corporate CSR / Laptop Outreach')\",\n"
-        "      \"pipeline_id\": \"corporate\" (CSR/companies/corporate foundations) or \"ngo\" (NGO implementation partners/appreciation letters) or \"grants\" (fellowships/institutional grants),\n"
-        "      \"stage_order\": 1 (Identified) | 2 (Initial Outreach/Pitch Sent) | 3 (Follow-up & Alignment Call) | 4 (Proposal/MoU Submitted) | 5 (First Donation Received) | 6 (Multiple Donations),\n"
-        "      \"donation_type\": \"CSR Funds\" | \"Laptops & Hardware Devices\" | \"Both (CSR Funds + Laptops)\" | \"Employee Volunteering / Mentorship\" | \"Pro Bono / In-Kind Support\",\n"
-        "      \"program_focus\": \"Education & School Outreach\" | \"Youth Skills & Digital Literacy\" | \"Livelihoods & Financial Inclusion\" | \"Community Healthcare\" | \"Environmental Sustainability\",\n"
-        "      \"channel\": \"Cold call\" | \"Email\" | \"WhatsApp\" | \"LinkedIn\" | \"Meeting\",\n"
+        "      \"pipeline_id\": " + (vocab.get("pipelines") or '""') + ",\n"
+        "      \"stage_order\": position of the active stage in that pipeline (" + (vocab.get("stages") or "1 = first") + "),\n"
+        "      \"donation_type\": what they may give, any of " + (vocab.get("types") or '""') + " (comma-separated if several),\n"
+        "      \"program_focus\": " + (vocab.get("programmes") or '""') + " or '',\n"
+        "      \"channel\": " + (vocab.get("channels") or '"Email"') + ",\n"
         "      \"outcome\": \"Short status (e.g. 'Interested', 'Callback Requested', 'Proposal Sent', 'No Answer', 'Meeting Held', 'MoU In Review')\",\n"
         "      \"conversation_summary\": \"Exact concise summary of this specific partner conversation from the log\",\n"
         "      \"next_action\": \"Concrete follow-up action if implied (e.g. 'Call tomorrow morning', 'Share proposal email') or ''\",\n"
@@ -285,8 +281,11 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
 
     # 1. Upsert Company / Partner Organization
     existing_c = conn.execute("SELECT id, industry FROM companies WHERE LOWER(name) = LOWER(?)", (org_name,)).fetchone()
-    pipe_id = conv.get("pipeline_id") if conv.get("pipeline_id") in ("corporate", "ngo", "grants") else "corporate"
-    default_industry = "NGO Partner" if pipe_id == "ngo" else ("Philanthropic Foundation" if pipe_id == "grants" else "Corporate CSR Partner")
+    from .record_rules import resolve_pipeline, pick_open_stage, contribution_types_for
+    from .partnership_service import donation_label
+    from .channel_service import canonical_for_record
+    pipe_id = resolve_pipeline(conn, conv.get("pipeline_id"))
+    default_industry = None  # organisation type is set in the CRM (Settings → Lists → Organisation type)
 
     if existing_c:
         company_id = existing_c["id"]
@@ -303,7 +302,8 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
     phone = (conv.get("contact_phone") or "").strip() or None
     email = (conv.get("contact_email") or "").strip() or None
     title = (conv.get("contact_title") or "").strip() or None
-    channel = (conv.get("channel") or slot.get("outreach_channel") or "Outreach").strip()
+    raw_channel = (conv.get("channel") or slot.get("outreach_channel") or "").strip()
+    channel = canonical_for_record(conn, raw_channel) or raw_channel or "Note"
 
     if contact_name:
         parts = contact_name.split(" ", 1)
@@ -341,32 +341,24 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
         if comp_ct:
             contact_id = comp_ct["id"]
 
-    # 3. Resolve Stage
-    stages = conn.execute(
-        "SELECT id, stage_order, probability FROM stages WHERE pipeline_id = ? ORDER BY stage_order ASC",
-        (pipe_id,)
-    ).fetchall()
-    desired_order = conv.get("stage_order") or 2
-    try:
-        desired_order = max(1, min(int(desired_order), len(stages)))
-    except Exception:
-        desired_order = 2
-    target_stage = next((s for s in stages if s["stage_order"] == desired_order), stages[1] if len(stages) > 1 else stages[0])
+    # 3. Resolve stage: an active stage of the pipeline (never a partner / declined / not-now stage)
+    target_stage = pick_open_stage(conn, pipe_id, conv.get("stage_order") or 2)
 
-    # 4. Upsert Initiative / Deal (deduplicated per company + pipeline)
+    # 4. Upsert the partnership (one per organisation + pipeline)
     existing_deal = conn.execute(
         """
-        SELECT d.id, d.stage_id, d.contact_id, d.donation_type, s.stage_order
+        SELECT d.id, d.stage_id, d.contact_id, d.contribution_types, d.outreach_channel, s.stage_order, s.stage_type
         FROM deals d
         LEFT JOIN stages s ON d.stage_id = s.id
-        WHERE d.company_id = ?
+        WHERE d.company_id = ? AND d.pipeline_id = ?
         ORDER BY d.created_at DESC LIMIT 1
         """,
-        (company_id,)
+        (company_id, pipe_id)
     ).fetchone()
 
-    donation_type = normalize_donation_type(conv.get("donation_type") or "")
-    program_focus = conv.get("program_focus") or "Youth Skills & Digital Literacy"
+    summary_for_types = (conv.get("conversation_summary") or "")
+    types = contribution_types_for(conn, conv.get("donation_type") or "", summary_for_types)
+    programmes = [conv["program_focus"]] if conv.get("program_focus") else []
 
     try:
         work_dt = date.fromisoformat(work_date)
@@ -381,33 +373,37 @@ def _upsert_conversation(conn, conv: Dict[str, Any], slot: Dict[str, Any], owner
 
     if existing_deal:
         deal_id = existing_deal["id"]
-        curr_order = existing_deal.get("stage_order") or 1
-        # Advance stage only if new stage is further along (never regress)
-        if target_stage["stage_order"] > curr_order:
-            conn.execute(
-                "UPDATE deals SET stage_id = ?, probability = ? WHERE id = ?",
-                (target_stage["id"], target_stage["probability"], deal_id)
-            )
+        # Advance only while the record is active, and only forward
+        if (existing_deal.get("stage_type") or "open") == "open" and target_stage["stage_order"] > (existing_deal.get("stage_order") or 0):
+            conn.execute("UPDATE deals SET stage_id = ? WHERE id = ?", (target_stage["id"], deal_id))
         if contact_id and not existing_deal.get("contact_id"):
             conn.execute("UPDATE deals SET contact_id = ? WHERE id = ?", (contact_id, deal_id))
-        if donation_type and existing_deal.get("donation_type") == "CSR Funds" and donation_type != "CSR Funds":
-            conn.execute("UPDATE deals SET donation_type = ? WHERE id = ?", (donation_type, deal_id))
+        from .partnership_service import as_list
+        if types and not as_list(existing_deal.get("contribution_types")):
+            conn.execute("UPDATE deals SET contribution_types = ?, donation_type = ? WHERE id = ?",
+                         (json.dumps(types), donation_label(types), deal_id))
+        if raw_channel and not existing_deal.get("outreach_channel"):
+            conn.execute("UPDATE deals SET outreach_channel = ? WHERE id = ?", (canonical_for_record(conn, raw_channel), deal_id))
+        conn.execute("UPDATE deals SET last_activity_at = ? WHERE id = ? AND (last_activity_at IS NULL OR last_activity_at < ?)",
+                     (work_date, deal_id, work_date))
     else:
         deal_id = f"d_{uuid.uuid4().hex[:6]}"
-        title_str = (conv.get("initiative_title") or f"{org_name} - Outreach").strip()
+        title_str = (conv.get("initiative_title") or org_name).strip()
         try:
             est_amt = float(conv.get("estimated_amount") or 0)
         except Exception:
             est_amt = 0.0
         conn.execute(
             """
-            INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date, owner_id, source, donation_type, tags)
-            VALUES (?, ?, ?, ?, ?, ?, ?, '₹', ?, ?, ?, ?, ?, ?)
+            INSERT INTO deals (id, title, contact_id, company_id, pipeline_id, stage_id, amount, currency, probability, closing_date,
+                               owner_id, source, donation_type, contribution_types, programmes, outreach_channel, last_activity_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '₹', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 deal_id, title_str, contact_id, company_id, pipe_id, target_stage["id"],
                 est_amt, target_stage["probability"], target_closing, owner_id,
-                f"SamaTracker ({channel})", donation_type, json.dumps([program_focus])
+                "SamaTracker", donation_label(types), json.dumps(types), json.dumps(programmes),
+                canonical_for_record(conn, raw_channel) if raw_channel else None, work_date
             )
         )
 
@@ -470,7 +466,9 @@ def sync_from_tracker(since_date: Optional[str] = None, max_slots: int = 12, for
         users = conn.execute("SELECT id, email, name FROM users").fetchall()
         email_to_user_id = {u["email"].strip().lower(): u["id"] for u in users if u.get("email")}
         allowed_emails = set(email_to_user_id.keys())
-        default_owner_id = email_to_user_id.get("ganesh@thesama.in") or (users[0]["id"] if users else None)
+        from .record_rules import default_owner
+        default_owner_id = default_owner(conn)
+        vocab = crm_vocabulary(conn)
 
         synced_rows = conn.execute("SELECT slot_entry_id, slot_updated_at FROM tracker_sync_log").fetchall()
         synced_map = {r["slot_entry_id"]: r["slot_updated_at"] for r in synced_rows}
@@ -493,7 +491,7 @@ def sync_from_tracker(since_date: Optional[str] = None, max_slots: int = 12, for
         emp_email = (slot.get("employee_email") or "").strip().lower()
         owner_id = email_to_user_id.get(emp_email, default_owner_id)
 
-        ai_result = _extract_conversations_with_ai(slot)
+        ai_result = _extract_conversations_with_ai(slot, vocab)
         if ai_result.get("_failed"):
             logger.warning(f"Skipping sync log mark for slot {sid} due to transient AI error")
             continue
