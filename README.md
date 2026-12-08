@@ -1,6 +1,6 @@
 # Sama CRM
 
-Partnership CRM for Sama, modelled on Zoho Bigin and written in NGO language: partners are
+Partnership CRM for Sama, written in NGO language: partners are
 **onboarded**, contributions are **received**, and nothing is ever a "deal won".
 
 Stack: FastAPI · Postgres on Supabase (SQLite for local development) · plain JavaScript UI.
@@ -185,6 +185,22 @@ the full name, because the filter searches every column.
 
 Automated versions of these checks are run against SQLite and Postgres during development
 (API, sheet-layout and browser tests).
+
+## Using a partnership page (for the team)
+
+Open any card on the pipeline. The page has five tabs:
+
+| Tab | What it is for |
+|---|---|
+| **Overview** | The **Next step** box first (what, by when; red when overdue), then stage, temperature, priority and owner, what they contribute, open tasks and the latest 3 activities. Rarely used fields sit under *More details* and *Needs leadership input*. |
+| **Activity** | Everything said and done: calls, meetings, emails, sheet updates and **team comments** (internal only). Filter buttons narrow it to calls & meetings, emails, outreach or updates. |
+| **Emails** | Email threads with this partner, and *Compose email*. |
+| **Contributions & files** | What they actually gave (laptops, funds, volunteer hours) and files or links such as proposals, MoUs and 80G receipts. |
+| **History** | Who changed what, and when. |
+
+Buttons at the top: **+ Log activity** after every call, meeting or email; *Send email*; *Record contribution* when something arrives; *More* for adding a file or opening the organisation.
+
+Words used everywhere: **Organisation** (the company or NGO), **Partnership** (one organisation in one pipeline), **Activity** (any call, email, meeting or update), **Contribution** (what they actually gave), **Owner** (the person responsible).
 
 ## Nothing hardcoded: Settings (admins)
 

@@ -266,4 +266,4 @@ ON CONFLICT (id) DO NOTHING;
 -- versioned migrations in backend/app/migrations.py (run automatically on server start),
 -- so SQLite (local) and Supabase (production) always share one definition.
 
--- Fresh Start: Products / programs are created by the team as needed (0 dummy records)
+-- Programmes are added by the team in Settings

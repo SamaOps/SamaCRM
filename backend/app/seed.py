@@ -33,7 +33,7 @@ def populate_seed_data(conn):
     # 3. Stages are created by migrations.run_migrations() from constants.STAGE_DEFS
     #    (one source of truth for SQLite and Supabase).
 
-    # 4. Products / Impact Offerings (Start Fresh - 0 Dummy Records)
+    # 4. Programmes: none by default; the team adds them in Settings
     # Products / programs are created by the team as needed
 
     # 5. Templates (Outreach communication templates for team)

@@ -86,10 +86,10 @@ def get_metrics(pipeline_id: Optional[str] = None, owner_id: Optional[str] = Non
             "win_ratio": response_rate
         }
 
-@router.get("/bigin-summary")
-def get_bigin_reports(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
+@router.get("/pipeline-summary")
+def get_pipeline_summary(pipeline_id: Optional[str] = None, owner_id: Optional[str] = None, x_user_id: Optional[str] = Header(default=None)):
     """
-    Standard Zoho Bigin CRM Reports and Analytics Engine.
+    Per-pipeline summary: stage counts, channels, reach and contribution mix.
     Automatically scopes to the Member's own records when accessed by a Member,
     or full team (optionally filtered by owner_id) for Admins.
     """

@@ -204,10 +204,11 @@ const API = {
   deleteTask(id) {
     return this.req(`/activities/tasks/${id}`, { method: 'DELETE' });
   },
-  getTouchpoints(dealId = '', contactId = '') {
+  getTouchpoints(dealId = '', contactId = '', companyId = '') {
     const params = new URLSearchParams();
     if (dealId) params.append('deal_id', dealId);
     if (contactId) params.append('contact_id', contactId);
+    if (companyId) params.append('company_id', companyId);
     return this.req(`/activities/touchpoints?${params.toString()}`);
   },
   logTouchpoint(data) {
@@ -237,9 +238,6 @@ const API = {
   getReports(pipelineId = 'corporate', ownerId = 'all') {
     return this.req(`/reports/metrics?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
   },
-  getBiginReports(pipelineId = 'corporate', ownerId = 'all') {
-    return this.req(`/reports/bigin-summary?pipeline_id=${pipelineId}&owner_id=${ownerId}`);
-  },
 
   // SamaTracker Integration
   getTrackerFeed(sinceDate = '') {
@@ -255,7 +253,7 @@ const API = {
     });
   },
 
-  // AI Copilot (Gemini 3.8 Flash)
+  // AI assistant
   aiChat(query, contextRecordId = null, userId = 'u1') {
     return this.req('/ai/chat', {
       method: 'POST',

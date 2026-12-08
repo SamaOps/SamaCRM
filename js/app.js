@@ -1,4 +1,4 @@
-// Main Application Logic for Sama CRM (Zoho Bigin Architecture)
+// Main application logic for the Sama CRM
 const App = {
   users: [],
   currentUser: null,
@@ -160,7 +160,6 @@ const App = {
     this._hasData = true;
 
     this.renderPipelinePills();
-    this.renderReportPipelineToggles();
     this.populatePipelineSelects();
     this.renderUser();
     this.renderNotifications();
@@ -764,7 +763,6 @@ const App = {
     if (!this.activePipelineId || (this.activePipelineId !== 'master' && !ids.includes(this.activePipelineId))) {
       this.activePipelineId = ids.includes(fallback) ? fallback : (ids[0] || 'master');
     }
-    if (!this.biginReportPipeline || !ids.includes(this.biginReportPipeline)) this.biginReportPipeline = ids[0] || null;
   },
 
   renderPipelinePills() {
@@ -1028,7 +1026,7 @@ const App = {
             <div class="font-semibold text-[12.5px] text-slate-900 leading-snug truncate">${this._escapeHtml(orgName || d.title)}</div>
             ${showTitle ? `<div class="text-[10.5px] text-slate-500 truncate">${this._escapeHtml(d.title)}</div>` : ''}
           </div>
-          <div class="flex items-center gap-1 shrink-0">${this.priorityChip(d.priority)}${d.needs_leadership ? '<span title="Needs leadership input" class="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">Lead</span>' : ''}</div>
+          <div class="flex items-center gap-1 shrink-0">${this.priorityChip(d.priority)}${d.needs_leadership ? '<span title="Needs leadership input" class="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">Leadership</span>' : ''}</div>
         </div>
         <div class="mt-1.5 flex flex-wrap items-center gap-1">${pipeBadge}${this.temperatureChip(stype === 'open' ? d.temperature : '')}${this.getDonationBadgeHtml(d)}</div>
         ${d.next_step ? `<div class="mt-2 text-[11px] text-slate-700 leading-snug line-clamp-2"><span class="text-slate-400">Next:</span> ${this._escapeHtml(d.next_step)}</div>` : ''}
@@ -1396,13 +1394,14 @@ const App = {
 
     const actionsEl = document.getElementById('slideover-actions');
     if (actionsEl) {
-      actionsEl.innerHTML = `
-        <button onclick="App.openContributionModal('${deal.id}')" class="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-[11px] transition">+ Record contribution</button>
-        <button onclick="App.openComposeEmailModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}', toEmail: '${this._escapeHtml(ct.email || '')}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send email</button>
-        <button onclick="App.openOutreachModal('${deal.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-[11px] transition">+ Log call / meeting</button>
-        <button onclick="App.openAddDocumentModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Document</button>
-        ${comp.id ? `<button onclick="App.openCompanyDetail('${comp.id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">Organisation</button>` : ''}
-      `;
+      actionsEl.innerHTML = this.recordActionsHtml([
+        { label: '+ Log activity', primary: true, title: 'Log a call, meeting, email or update', onclick: `App.openOutreachModal('${deal.id}')` },
+        { label: 'Send email', onclick: `App.openComposeEmailModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}', toEmail: '${this._escapeHtml(ct.email || '')}' })` },
+        { label: 'Record contribution', title: 'Laptops, funds or volunteer hours received', onclick: `App.openContributionModal('${deal.id}')` },
+      ], [
+        { label: 'Add a file or link', onclick: `App.openAddDocumentModal({ dealId: '${deal.id}', companyId: '${deal.company_id || ''}', contactId: '${deal.contact_id || ''}' })` },
+        comp.id ? { label: 'Open organisation', onclick: `App.openCompanyDetail('${comp.id}')` } : null,
+      ]);
     }
 
     // Stage chevrons (contribution stages open the contribution form)
@@ -1421,6 +1420,19 @@ const App = {
 
     this.setRecordTab(this.activeRecordTab === 'contributions' ? 'contributions' : 'timeline');
     document.getElementById('slideover-backdrop').classList.remove('hidden');
+  },
+
+  // Header buttons: one main action, a couple of quiet ones, the rest under "More"
+  recordActionsHtml(buttons, more = []) {
+    const btn = b => `<button onclick="${b.onclick}" ${b.title ? `title="${this._escapeHtml(b.title)}"` : ''} class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${b.primary ? 'bg-teal-700 hover:bg-teal-800 text-white' : 'bg-white border border-slate-200 hover:border-teal-400 text-slate-700'}">${b.label}</button>`;
+    const extra = more.filter(Boolean);
+    return buttons.filter(Boolean).map(btn).join('') + (extra.length ? `
+      <details class="relative">
+        <summary class="list-none cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 hover:border-teal-400 text-slate-700">More &#9662;</summary>
+        <div class="absolute z-20 mt-1 w-48 bg-white border border-slate-200 rounded-xl shadow-lg p-1">
+          ${extra.map(b => `<button onclick="this.closest('details').open = false; ${b.onclick}" class="w-full text-left px-3 py-2 rounded-lg text-[11px] font-medium text-slate-700 hover:bg-slate-50">${b.label}</button>`).join('')}
+        </div>
+      </details>` : '');
   },
 
   async updateDealField(dealId, field, value) {
@@ -1492,63 +1504,93 @@ const App = {
     if (Number(deal.amount_received) > 0) received.push(`₹${Number(deal.amount_received).toLocaleString('en-IN')}`);
     if (Number(deal.volunteer_hours_received) > 0) received.push(`${Number(deal.volunteer_hours_received)} volunteer hours`);
 
+    const hint = t => `<p class="text-[10px] text-slate-400 mt-0.5">${t}</p>`;
+    const today = new Date().toISOString().slice(0, 10);
+    const isOpen = st.stage_type === 'open';
+    const overdue = isOpen && deal.next_step && deal.next_step_due && deal.next_step_due < today;
+    const dueToday = isOpen && deal.next_step && deal.next_step_due === today;
+
     return `
-      <div class="p-4 bg-slate-50/90 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
-        <div>${label('Stage')}<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold" style="background-color:${st.color}20;color:${st.color}">${esc(st.name)}</span></div></div>
-        <div>${label('Temperature')}
-          <select class="mt-1 crm-select w-full" ${st.stage_type !== 'open' ? 'disabled' : ''} onchange="App.updateDealField('${deal.id}', 'temperature', this.value || null)">
+      <div class="p-4 rounded-xl border ${overdue ? 'bg-rose-50/60 border-rose-200' : isOpen ? 'bg-teal-50/50 border-teal-200' : 'bg-slate-50 border-slate-200'} space-y-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-slate-900">${isOpen ? 'Next step' : 'Outcome'}</div>
+            ${hint(isOpen ? 'What happens next, and by when. With a due date it appears on Home when due.' : `This partnership is ${esc(st.name.toLowerCase())}. To restart it, move it to an open stage using the steps above.`)}
+          </div>
+          ${overdue ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white shrink-0">Overdue</span>` : dueToday ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-white shrink-0">Due today</span>` : ''}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 ${isOpen ? '' : 'hidden'}">
+          <input id="rec-next-step" class="sm:col-span-3 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="e.g. Aritro: send the proposal deck" value="${esc(deal.next_step)}" />
+          <input id="rec-next-due" type="date" title="Due date" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white" value="${esc(deal.next_step_due || '')}" />
+        </div>
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">${isOpen ? 'Where things stand' : 'What happened'}</div>
+          <textarea id="rec-current-status" rows="2" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-white" placeholder="One or two lines the whole team can read, e.g. Proposal shared, waiting for their CSR committee">${esc(deal.current_status)}</textarea>
+        </div>
+        ${deal.upcoming_meeting ? `<div class="text-[11px] text-indigo-700 font-semibold">Upcoming meeting: ${esc(deal.upcoming_meeting)}</div>` : ''}
+        ${deal.lost_reason && !isOpen && deal.lost_reason.trim() !== String(deal.current_status || '').trim() ? `<div class="text-[11px] text-rose-700"><span class="font-semibold">Reason closed:</span> ${esc(deal.lost_reason)}</div>` : ''}
+        <div class="flex justify-end"><button onclick="App.saveDealNextStep('${deal.id}')" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11px] font-semibold">Save</button></div>
+      </div>
+
+      <div class="p-4 bg-white border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
+        <div title="Where this partnership is in the pipeline. Change it with the steps above.">${label('Stage')}<div class="mt-1"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold" style="background-color:${st.color}20;color:${st.color}">${esc(st.name)}</span></div></div>
+        <div title="How warm the conversation is right now: Hot (moving fast), Warm (replying), Cold (slow), Gone quiet (no reply for a while)">${label('Temperature')}
+          <select class="mt-1 crm-select w-full" ${!isOpen ? 'disabled' : ''} onchange="App.updateDealField('${deal.id}', 'temperature', this.value || null)">
             <option value="">—</option>${(meta.temperatures || []).map(t => `<option ${deal.temperature === t ? 'selected' : ''}>${t}</option>`).join('')}
           </select></div>
-        <div>${label('Priority')}
+        <div title="How important this partner is: P0 = top priority">${label('Priority')}
           <select class="mt-1 crm-select w-full" onchange="App.updateDealField('${deal.id}', 'priority', this.value || null)">
             <option value="">—</option>${(meta.priorities || []).map(p => `<option ${deal.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
           </select></div>
-        <div>${label('Owner')}
+        <div title="The person responsible for this partnership">${label('Owner')}
           ${isMember ? `<div class="mt-1 flex items-center gap-1.5 font-semibold text-slate-800">${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}<span>${esc(owner.name)}</span></div>` :
             `<select class="mt-1 crm-select w-full" onchange="App.updateDealField('${deal.id}', 'owner_id', this.value || null)">
               <option value="">To confirm</option>${this.users.map(u => `<option value="${u.id}" ${deal.owner_id === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
             </select>`}</div>
-        <div>${label('First contact')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.first_contact_at || '—')}</div></div>
-        <div>${label('Last contact')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.last_activity_at || '—')}</div></div>
+        <div>${label('First contact')}<div class="mt-1 font-semibold text-slate-800">${this._formatDateShort(deal.first_contact_at)}</div></div>
+        <div>${label('Last contact')}<div class="mt-1 font-semibold text-slate-800">${this._formatDateShort(deal.last_activity_at)}</div></div>
         <div>${label('Organisation')}<div class="mt-1 font-semibold text-teal-700 truncate ${comp.id ? 'cursor-pointer hover:underline' : ''}" onclick="${comp.id ? `App.openCompanyDetail('${comp.id}')` : ''}">${esc(deal.company_name || '—')}</div></div>
-        <div>${label('Category')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.category || deal.company_category || '—')}</div></div>
+        <div>${label('Type')}<div class="mt-1 font-semibold text-slate-800">${esc(deal.category || deal.company_category || '—')}</div></div>
       </div>
 
       <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-2">
-        <div class="flex items-center justify-between">
-          <div class="text-xs font-bold text-slate-800">What they contribute</div>
-          <div class="text-[11px] font-semibold ${Number(deal.contribution_count) > 0 ? 'text-emerald-700' : 'text-slate-400'}">${Number(deal.contribution_count) > 0 ? `${deal.contribution_count} received${received.length ? ': ' + received.join(' · ') : ''}` : 'Nothing received yet'}</div>
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-slate-800">What they contribute</div>
+            ${hint('What we are discussing with them. Record what actually arrives with "Record contribution".')}
+          </div>
+          <div class="text-[11px] font-semibold text-right ${Number(deal.contribution_count) > 0 ? 'text-emerald-700' : 'text-slate-400'}">${Number(deal.contribution_count) > 0 ? `${deal.contribution_count} received${received.length ? ': ' + received.join(' · ') : ''}` : 'Nothing received yet'}</div>
         </div>
-        <div class="flex flex-wrap gap-1.5">
-          ${meta.contribution_types.map(t => {
-            const on = types.includes(t);
-            return `<button type="button" onclick="App.toggleDealContributionType('${deal.id}', '${t.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${on ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-500 border-slate-200 hover:border-teal-400'}">${esc(t)}</button>`;
-          }).join('')}
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${types.length ? types.map(t => `<span class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-teal-700 text-white">${esc(t)}</span>`).join('') : `<span class="text-[11px] text-slate-400">Not set yet</span>`}
         </div>
+        <details>
+          <summary class="cursor-pointer text-[11px] font-semibold text-teal-700 hover:underline list-none">Change</summary>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            ${meta.contribution_types.map(t => {
+              const on = types.includes(t);
+              return `<button type="button" onclick="App.toggleDealContributionType('${deal.id}', '${t.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${on ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-500 border-slate-200 hover:border-teal-400'}">${esc(t)}</button>`;
+            }).join('')}
+          </div>
+        </details>
         ${deal.discussing ? `<div class="text-[11px] text-slate-500"><span class="font-semibold text-slate-600">Discussing:</span> ${esc(deal.discussing)}</div>` : ''}
         ${programmes && programmes.length ? `<div class="text-[11px] text-slate-500"><span class="font-semibold text-slate-600">Programmes:</span> ${programmes.map(esc).join(', ')}</div>` : ''}
       </div>
 
-      <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-2.5">
-        <div class="text-xs font-bold text-slate-800">Current status &amp; next step</div>
-        <textarea id="rec-current-status" rows="2" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-slate-50" placeholder="Where things stand">${esc(deal.current_status)}</textarea>
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-          <input id="rec-next-step" class="sm:col-span-3 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-slate-50" placeholder="Next step (owner: action)" value="${esc(deal.next_step)}" />
-          <input id="rec-next-due" type="date" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-slate-50" value="${esc(deal.next_step_due || '')}" />
+      <details class="p-4 rounded-xl border ${deal.needs_leadership ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'}" ${deal.needs_leadership ? 'open' : ''}>
+        <summary class="cursor-pointer list-none flex items-center justify-between">
+          <span class="text-xs font-bold ${deal.needs_leadership ? 'text-amber-900' : 'text-slate-800'}">Needs leadership input${deal.needs_leadership ? '' : ' <span class="font-normal text-slate-400">(optional)</span>'}</span>
+          <span class="text-[11px] font-semibold ${deal.needs_leadership ? 'text-amber-800' : 'text-teal-700'}">${deal.needs_leadership ? 'Flagged' : 'Ask for input'}</span>
+        </summary>
+        <div class="mt-2 space-y-2">
+          ${hint('Use this when a decision or introduction from leadership would move things forward. Flagged partnerships get a "Leadership" tag on the pipeline and can be filtered there.')}
+          <textarea id="rec-leadership-ask" rows="3" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-white" placeholder="What decision or input is needed, and why?">${esc(deal.leadership_ask)}</textarea>
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"><input type="checkbox" ${deal.needs_leadership ? 'checked' : ''} onchange="App.saveLeadershipAsk('${deal.id}', this.checked)" class="rounded border-slate-300 text-amber-600" /> Flag for leadership</label>
+            ${deal.needs_leadership ? `<button onclick="App.saveLeadershipAsk('${deal.id}', true)" class="px-3 py-1 border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold hover:bg-amber-100">Update ask</button>` : ''}
+          </div>
         </div>
-        ${deal.upcoming_meeting ? `<div class="text-[11px] text-indigo-700 font-semibold">Upcoming: ${esc(deal.upcoming_meeting)}</div>` : ''}
-        ${deal.lost_reason && st.stage_type !== 'open' ? `<div class="text-[11px] text-rose-700"><span class="font-semibold">Reason:</span> ${esc(deal.lost_reason)}</div>` : ''}
-        <div class="flex justify-end"><button onclick="App.saveDealNextStep('${deal.id}')" class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11px] font-semibold">Save</button></div>
-      </div>
-
-      <div class="p-4 rounded-xl border ${deal.needs_leadership ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'} space-y-2">
-        <div class="flex items-center justify-between">
-          <div class="text-xs font-bold ${deal.needs_leadership ? 'text-amber-900' : 'text-slate-800'}">Needs leadership input</div>
-          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600"><input type="checkbox" ${deal.needs_leadership ? 'checked' : ''} onchange="App.saveLeadershipAsk('${deal.id}', this.checked)" class="rounded border-slate-300 text-amber-600" /> Flag</label>
-        </div>
-        <textarea id="rec-leadership-ask" rows="${deal.needs_leadership ? 3 : 1}" class="w-full border border-slate-200 rounded-lg p-2 text-xs bg-white" placeholder="What decision or input is needed, and why?">${esc(deal.leadership_ask)}</textarea>
-        ${deal.needs_leadership ? `<div class="flex justify-end"><button onclick="App.saveLeadershipAsk('${deal.id}', true)" class="px-3 py-1 border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold hover:bg-amber-100">Update ask</button></div>` : ''}
-      </div>
+      </details>
 
       ${this.renderDealSheetFieldsHtml(deal)}`;
   },
@@ -1561,8 +1603,9 @@ const App = {
     const row = (label, html) => html ? `<div class="grid grid-cols-[130px_1fr] gap-2 py-1"><div class="text-slate-400">${label}</div><div class="text-slate-800 whitespace-pre-line">${html}</div></div>` : '';
     const sel = (field, list, val) => `<select onchange="App.updateDealFieldRaw('${deal.id}', '${field}', this.value || null)" class="border border-slate-200 rounded px-1.5 py-0.5 bg-white"><option value="">—</option>${list.map(x => `<option ${val === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}${val && !list.includes(val) ? `<option selected>${esc(val)}</option>` : ''}</select>`;
     return `
-      <div class="p-4 bg-white border border-slate-200 rounded-xl text-[11px]">
-        <div class="text-xs font-bold text-slate-800 mb-1">Outreach details</div>
+      <details class="p-4 bg-white border border-slate-200 rounded-xl text-[11px]">
+        <summary class="cursor-pointer list-none flex items-center justify-between"><span class="text-xs font-bold text-slate-800">More details</span><span class="text-[11px] font-semibold text-teal-700">Show</span></summary>
+        <p class="text-[10px] text-slate-400 mt-0.5 mb-1">Channel, track, and what the outreach sheet says about this partner.</p>
         ${row('Track', sel('track', meta.tracks || [], deal.track))}
         ${row('Channel', sel('outreach_channel', meta.channels || [], deal.outreach_channel))}
         ${row('Source', esc(deal.lead_source))}
@@ -1572,7 +1615,7 @@ const App = {
         ${row('Owner in sheet', deal.owner_id ? '' : esc(deal.owner_label))}
         ${row('Contacts as written', esc(deal.contacts_raw))}
         ${deal.external_ref ? `<div class="mt-2"><button onclick="App.loadDealSheetRows('${deal.id}')" class="text-teal-700 font-semibold hover:underline">Show the original sheet rows</button><div id="sheet-rows-${deal.id}" class="mt-2 space-y-2"></div></div>` : ''}
-      </div>`;
+      </details>`;
   },
 
   async updateDealFieldRaw(dealId, field, value) {
@@ -1679,9 +1722,10 @@ const App = {
     const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
 
     document.getElementById('slideover-title').textContent = comp.name;
-    document.getElementById('slideover-title-sub').textContent = 'Organisation Profile';
-    document.getElementById('slideover-meta').textContent = `${comp.industry || 'Partner'} • ${comp.location || 'Location not set'} • ${lContacts.length} Contacts • ${lDeals.length} Partnerships`;
-    document.getElementById('slideover-amount').textContent = `Lead: ${owner.name}`;
+    document.getElementById('slideover-title-sub').textContent = 'Organisation';
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    document.getElementById('slideover-meta').textContent = [comp.category || comp.industry, comp.location, plural(lContacts.length, 'contact'), plural(lDeals.length, 'partnership')].filter(Boolean).join(' • ');
+    document.getElementById('slideover-amount').textContent = `Owner: ${owner.name}`;
     document.getElementById('slideover-closing').textContent = comp.website ? comp.website.replace(/^https?:\/\//, '') : 'No website linked';
 
     const chevronsBar = document.getElementById('slideover-chevrons');
@@ -1694,10 +1738,14 @@ const App = {
     if (actionsEl) {
       const firstEmail = (lContacts.find(c => c.email) || {}).email || '';
       actionsEl.innerHTML = `
-        <button onclick="App.openComposeEmailModal({ companyId: '${comp.id}', toEmail: '${firstEmail}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
-        <button onclick="App.openAddDocumentModal({ companyId: '${comp.id}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
-        <button onclick="App.openAddDealModal()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">+ Add Partnership</button>
-        <button onclick="App.openAddContactModal()" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-[11px] transition">+ Add Contact</button>
+${this.recordActionsHtml([
+        lDeals[0] ? { label: '+ Log activity', primary: true, title: 'Log a call, meeting, email or update', onclick: `App.openOutreachModal('${lDeals[0].id}')` } : null,
+        { label: 'Send email', primary: !lDeals[0], onclick: `App.openComposeEmailModal({ companyId: '${comp.id}', toEmail: '${firstEmail}' })` },
+        { label: 'Add contact', onclick: 'App.openAddContactModal()' },
+      ], [
+        { label: 'Add a file or link', onclick: `App.openAddDocumentModal({ companyId: '${comp.id}' })` },
+        { label: 'Start a new partnership', onclick: 'App.openAddDealModal()' },
+      ])}
       `;
     }
 
@@ -1712,7 +1760,7 @@ const App = {
     this.activeRecordType = 'contact';
     this.activeRecordId = contactId;
     this.activeRecordTab = 'timeline';
-    document.getElementById('btn-tab-contributions')?.classList.add('hidden');
+    document.getElementById('btn-tab-contributions')?.classList.remove('hidden');  // files live here too
 
     const comp = this.getCompany(ct.company_id);
     const owner = this.getUser(ct.owner_id);
@@ -1733,10 +1781,13 @@ const App = {
     const actionsEl = document.getElementById('slideover-actions');
     if (actionsEl) {
       actionsEl.innerHTML = `
-        <button onclick="App.openComposeEmailModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}', toEmail: '${ct.email || ''}' })" class="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-[11px] transition">+ Send Email</button>
-        <button onclick="App.openAddDocumentModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}' })" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-[11px] transition">+ Share Doc / Link</button>
-        <button onclick="App.openOutreachModal('${ct.id}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-[11px] transition">+ Log Outreach</button>
-        ${ct.company_id ? `<button onclick="App.openCompanyDetail('${ct.company_id}')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg text-[11px] transition">View Org: ${comp.name}</button>` : ''}
+${this.recordActionsHtml([
+        { label: '+ Log activity', primary: true, title: 'Log a call, meeting, email or update', onclick: `App.openOutreachModal('${ct.id}')` },
+        { label: 'Send email', onclick: `App.openComposeEmailModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}', toEmail: '${ct.email || ''}' })` },
+      ], [
+        { label: 'Add a file or link', onclick: `App.openAddDocumentModal({ contactId: '${ct.id}', companyId: '${ct.company_id || ''}' })` },
+        ct.company_id ? { label: 'Open organisation', onclick: `App.openCompanyDetail('${ct.company_id}')` } : null,
+      ])}
       `;
     }
 
@@ -1758,13 +1809,15 @@ const App = {
   },
 
   async setRecordTab(tab) {
+    if (tab === 'documents') tab = 'contributions';  // files sit with contributions now
     this.activeRecordTab = tab;
-    ['timeline', 'contributions', 'emails', 'documents', 'outreach', 'audits'].forEach(t => {
+    ['timeline', 'outreach', 'emails', 'contributions', 'audits'].forEach(t => {
       const btn = document.getElementById('btn-tab-' + t);
       if (btn) {
+        const extra = t === 'audits' ? ' ml-auto' : '';
         btn.className = t === tab
-          ? 'h-full border-b-2 border-teal-600 text-teal-700 font-bold whitespace-nowrap'
-          : 'h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap';
+          ? 'h-full border-b-2 border-teal-600 text-teal-700 font-bold whitespace-nowrap' + extra
+          : 'h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap' + extra;
       }
     });
 
@@ -1791,23 +1844,14 @@ const App = {
       if (rType === 'company' && comp) {
         const lDeals = dealsPool.filter(d => d.company_id === comp.id);
         const lContacts = (this.contacts || []).filter(c => c.company_id === comp.id);
-        const [touchResults, compNotes] = await Promise.all([
-          Promise.all([
-            ...lDeals.slice(0, 6).map(d => API.getTouchpoints(d.id, '').catch(() => [])),
-            ...lContacts.slice(0, 6).map(c => API.getTouchpoints('', c.id).catch(() => []))
-          ]),
-          API.getNotes('company', comp.id).catch(() => [])
-        ]);
-        const tpMap = new Map();
-        touchResults.flat().forEach(tp => tpMap.set(tp.id, tp));
-        const touches = Array.from(tpMap.values()).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || '')));
+        const touches = await API.getTouchpoints('', '', comp.id).catch(() => []);
 
         container.innerHTML = `
           <div class="space-y-5">
             ${this.renderCompanyEditHtml(comp)}
             <div>
               <div class="flex items-center justify-between mb-2">
-                <h4 class="font-bold text-slate-800">Linked Partnerships (${lDeals.length})</h4>
+                <h4 class="font-bold text-slate-800">Partnerships (${lDeals.length})</h4>
                 <button onclick="App.openAddDealModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ New Partnership</button>
               </div>
               <div class="space-y-2">
@@ -1835,7 +1879,7 @@ const App = {
 
             <div>
               <div class="flex items-center justify-between mb-2">
-                <h4 class="font-bold text-slate-800">Key Stakeholders (${lContacts.length})</h4>
+                <h4 class="font-bold text-slate-800">Contacts (${lContacts.length})</h4>
                 <button onclick="App.openAddContactModal()" class="text-[11px] font-semibold text-teal-700 hover:underline">+ Add Contact</button>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1843,7 +1887,7 @@ const App = {
                   <div onclick="App.openContactDetail('${c.id}')" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:border-teal-400 cursor-pointer transition flex items-center justify-between gap-2">
                     <div class="min-w-0">
                       <div class="font-semibold text-slate-800 truncate">${this.formatContactName(c)}</div>
-                      <div class="text-[10px] text-slate-500 truncate">${c.title || c.email || c.phone || 'Stakeholder'}</div>
+                      <div class="text-[10px] text-slate-500 truncate">${this._escapeHtml(c.title || c.email || c.phone || 'No details yet')}</div>
                     </div>
                     <span class="text-[10px] text-teal-700 font-semibold shrink-0">Open</span>
                   </div>
@@ -1852,13 +1896,8 @@ const App = {
             </div>
 
             <div>
-              <h4 class="font-bold text-slate-800 mb-2">Recent Touchpoint History (${touches.length})</h4>
-              <div class="space-y-2">
-                ${touches.slice(0, 12).map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No touches recorded yet.</div>`}
-              </div>
+              ${this.recentActivityHtml(touches, 3)}
             </div>
-
-            ${this.renderCommentsSectionHtml('company', comp.id, compNotes)}
           </div>
         `;
         return;
@@ -1866,10 +1905,7 @@ const App = {
 
       if (rType === 'contact' && ct) {
         const lDeals = dealsPool.filter(d => d.contact_id === ct.id || (ct.company_id && d.company_id === ct.company_id));
-        const [touches, ctNotes] = await Promise.all([
-          API.getTouchpoints('', ct.id).catch(() => []),
-          API.getNotes('contact', ct.id).catch(() => [])
-        ]);
+        const touches = await API.getTouchpoints('', ct.id).catch(() => []);
         if (tabSeq !== this._tabSeq) return;
         container.innerHTML = `
           <div class="space-y-5">
@@ -1891,22 +1927,13 @@ const App = {
                 }).join('') || `<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No partnerships linked to this contact yet.</div>`}
               </div>
             </div>
-            ${this.renderCommentsSectionHtml('contact', ct.id, ctNotes)}
-            <div>
-              <h4 class="font-bold text-slate-800 mb-2">Chronological Touchpoint History (${touches.length})</h4>
-              <div class="space-y-2">
-                ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No touches logged yet.</div>`}
-              </div>
-            </div>
+            ${this.recentActivityHtml(touches, 3)}
           </div>
         `;
         return;
       }
 
-      const [touches, dealNotes] = await Promise.all([
-        API.getTouchpoints(deal?.id, ct?.id),
-        deal ? API.getNotes('deal', deal.id).catch(() => []) : Promise.resolve([])
-      ]);
+      const touches = await API.getTouchpoints(deal?.id || '', deal ? '' : (ct?.id || '')).catch(() => []);
       if (tabSeq !== this._tabSeq) return;
       const dealStage = deal ? this.getStage(deal.stage_id) : null;
       const dealOwner = deal ? this.getUser(deal.owner_id) : null;
@@ -1919,7 +1946,7 @@ const App = {
 
           ${dealTasks.length > 0 ? `
             <div>
-              <div class="text-xs font-bold text-slate-800 mb-2">Next Steps &amp; Action Items (${dealTasks.length})</div>
+              <div class="text-xs font-bold text-slate-800 mb-2">Open tasks (${dealTasks.length})</div>
               <div class="space-y-2">
                 ${dealTasks.map(t => `
                   <div class="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-3">
@@ -1937,20 +1964,15 @@ const App = {
             </div>
           ` : ''}
 
-          ${deal ? this.renderCommentsSectionHtml('deal', deal.id, dealNotes) : ''}
-
-          <div>
-            <div class="text-xs font-bold text-slate-800 mb-2.5">Chronological Timeline (${touches.length})</div>
-            <div class="space-y-3 pl-3 border-l-2 border-teal-200">
-              ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
-              ${touches.length === 0 ? `<div class="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">No timeline entries logged yet.</div>` : ''}
-            </div>
-          </div>
+          ${this.recentActivityHtml(touches, 3)}
         </div>
       `;
     } else if (tab === 'contributions') {
       const params = deal ? { deal_id: deal.id } : (comp ? { company_id: comp.id } : {});
-      const rows = await API.getContributions(params).catch(() => []);
+      const [rows, docs] = await Promise.all([
+        (deal || comp) ? API.getContributions(params).catch(() => []) : Promise.resolve([]),
+        API.getDocuments(ctxParams).catch(() => [])
+      ]);
       if (tabSeq !== this._tabSeq) return;
       const units = (this.meta || this.defaultMeta()).units || {};
       const fmt = r => {
@@ -1960,8 +1982,10 @@ const App = {
         if (r.volunteer_hours) bits.push(`${Number(r.volunteer_hours)} hours`);
         return bits.join(' · ') || '—';
       };
+      const showContrib = !!(deal || comp);
       container.innerHTML = `
         <div class="space-y-3">
+          ${showContrib ? `
           <div class="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl flex items-center justify-between gap-2">
             <div>
               <div class="font-bold text-emerald-900 text-xs">Contributions received (${rows.length})</div>
@@ -1988,6 +2012,16 @@ const App = {
               </tbody>
             </table>
           </div>` : `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">Nothing recorded yet. When laptops, funds or volunteer hours come in, record them here.</div>`}
+          ` : ''}
+
+          <div class="pt-2 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-slate-900 text-xs">Files &amp; links (${docs.length})</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Proposals, MoUs, appreciation letters, 80G receipts and decks.</p>
+            </div>
+            <button onclick="App.openAddDocumentModal({ dealId: '${deal?.id || ''}', companyId: '${comp?.id || ''}', contactId: '${ct?.id || ''}' })" class="px-3 py-1.5 bg-white border border-slate-200 hover:border-teal-400 text-slate-700 rounded-lg text-xs font-semibold transition shrink-0">+ Add file or link</button>
+          </div>
+          ${this.renderDocumentsListHtml(docs)}
         </div>
       `;
     } else if (tab === 'emails') {
@@ -2029,26 +2063,40 @@ const App = {
         </div>
       `;
     } else if (tab === 'outreach') {
-      const targetTouchId = deal?.id || ct?.id || '';
-      const touches = await API.getTouchpoints(deal?.id || '', ct?.id || '').catch(() => []);
+      // An organisation shows everything on its records and contacts; a record or contact only its own
+      const lDeal = deal || (comp ? dealsPool.find(d => d.company_id === comp.id) : null);
+      const targetTouchId = lDeal?.id || ct?.id || '';
+      const noteTarget = deal ? ['deal', deal.id] : (rType === 'company' && comp ? ['company', comp.id] : (ct ? ['contact', ct.id] : null));
+      const [touches, notes] = await Promise.all([
+        (rType === 'company' && comp
+          ? API.getTouchpoints('', '', comp.id)
+          : API.getTouchpoints(deal?.id || '', deal ? '' : (ct?.id || ''))).catch(() => []),
+        noteTarget ? API.getNotes(noteTarget[0], noteTarget[1]).catch(() => []) : Promise.resolve([])
+      ]);
       if (tabSeq !== this._tabSeq) return;
+      const kinds = this._activityKinds(touches);
       container.innerHTML = `
         <div class="space-y-4">
-          <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+          <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
             <div>
-              <div class="font-bold text-slate-900 text-xs">Outreach Cadence &amp; Engagement</div>
-              <p class="text-[11px] text-slate-500 mt-0.5">Active communication sequence${comp ? ' (' + comp.name + ')' : ''}</p>
+              <div class="font-bold text-slate-900 text-xs">Activity log</div>
+              <p class="text-[11px] text-slate-500 mt-0.5">Every call, meeting, email and update${comp ? ' with ' + this._escapeHtml(comp.name) : ''}, newest first.</p>
             </div>
             ${targetTouchId ? `
-              <button onclick="App.openOutreachModal('${targetTouchId}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition">
-                + Log New Touchpoint
+              <button onclick="App.openOutreachModal('${targetTouchId}')" class="px-3 py-1.5 bg-teal-800 text-white rounded-lg text-xs font-semibold hover:bg-teal-900 transition shrink-0">
+                + Log activity
               </button>
             ` : ''}
           </div>
-          <div class="space-y-2.5">
-            <div class="text-xs font-bold text-slate-700">Logged Outreach Interactions (${touches.length})</div>
-            ${touches.map(tp => this.renderTouchpointCardHtml(tp)).join('')}
-            ${touches.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No outreach touches logged yet.</div>` : ''}
+          ${noteTarget ? this.renderCommentsSectionHtml(noteTarget[0], noteTarget[1], notes) : ''}
+          <div class="space-y-2.5" id="activity-log-list">
+            ${kinds.length > 1 ? `
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-kind="" onclick="App.filterActivity(this)" class="activity-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-700 text-white">All ${touches.length}</button>
+                ${kinds.map(k => `<button type="button" data-kind="${k.key}" onclick="App.filterActivity(this)" class="activity-chip px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">${k.label} ${k.count}</button>`).join('')}
+              </div>` : ''}
+            ${touches.map(tp => `<div data-activity-kind="${this._activityKind(tp)}">${this.renderTouchpointCardHtml(tp)}</div>`).join('')}
+            ${touches.length === 0 ? `<div class="py-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs">No activity logged yet.</div>` : ''}
           </div>
         </div>
       `;
@@ -2071,6 +2119,14 @@ const App = {
         </div>
       `;
     }
+  },
+
+  // "2026-11-10" -> "10 Nov 2026"
+  _formatDateShort(d) {
+    if (!d) return '—';
+    const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return this._escapeHtml(String(d));
+    return `${Number(m[3])} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2]) - 1]} ${m[1]}`;
   },
 
   _formatDateTimeIST(ts) {
@@ -2125,13 +2181,16 @@ const App = {
     return `
       <div class="space-y-3">
         <div class="flex items-center justify-between">
-          <div class="text-xs font-bold text-slate-800">Team Conversation Notes &amp; Comments (${notes.length})</div>
+          <div>
+            <div class="text-xs font-bold text-slate-800">Team comments (${notes.length})</div>
+            <p class="text-[10px] text-slate-400 mt-0.5">Internal notes for the team. Partners never see these.</p>
+          </div>
         </div>
         <form onsubmit="event.preventDefault(); App.submitRecordComment('${relatedType}', '${relatedId}');" class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
           <textarea id="record-comment-input" rows="2" required placeholder="Add a short conversation update, call note, or team comment..." class="w-full bg-white border border-slate-200 rounded-lg p-2.5 text-xs focus:outline-none focus:border-teal-600 resize-none"></textarea>
           <div class="flex items-center justify-between">
             <span class="text-[10px] text-slate-400">Logged with your name &amp; timestamp</span>
-            <button type="submit" id="btn-post-comment" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs transition shadow-2xs">Post Comment</button>
+            <button type="submit" id="btn-post-comment" class="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-lg text-xs transition shadow-2xs">Post</button>
           </div>
         </form>
         <div class="space-y-2">
@@ -2167,11 +2226,11 @@ const App = {
     try {
       await API.createNote({ body, related_type: relatedType, related_id: relatedId });
       this.showToast('Comment posted');
-      await this.setRecordTab('timeline');
+      await this.setRecordTab(this.activeRecordTab || 'timeline');
     } catch (e) {
       this.showToast(`Failed to post comment: ${e.message}`, null, true);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Post Comment'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Post'; }
     }
   },
 
@@ -2186,7 +2245,8 @@ const App = {
   },
 
   renderTouchpointCardHtml(tp) {
-    const rawNote = String(tp.note || tp.summary || '').trim();
+    const view = this._activityView(tp);
+    const rawNote = view.note;
     const formattedTs = tp.date_unknown ? 'Date not recorded' : this._formatDateTimeIST(tp.occurred_at || tp.timestamp);
 
     const sectionLabels = [
@@ -2260,14 +2320,15 @@ const App = {
           ${rowItems.join('')}
         </div>
       `;
-    } else {
-      bodyHtml = `<p class="text-slate-700 text-[11px] leading-relaxed mt-2 pt-2 border-t border-slate-100 whitespace-pre-line">${this._escapeHtml(rawNote)}</p>`;
+    } else if (view.subject || rawNote) {
+      bodyHtml = `<div class="mt-2 pt-2 border-t border-slate-100 text-[11px] leading-relaxed">
+          ${view.subject ? `<div class="font-semibold text-slate-800">${this._escapeHtml(view.subject)}</div>` : ''}
+          ${rawNote ? `<p class="text-slate-${view.subject ? '500 line-clamp-2' : '700 whitespace-pre-line'}">${this._escapeHtml(rawNote)}</p>` : ''}
+        </div>`;
     }
 
-    const isSheetTimeline = rawNote.startsWith('Status:');
-    const headerTitle = isSheetTimeline
-      ? `Outreach Summary · ${this._escapeHtml(tp.channel || 'Outreach')}`
-      : `${this._escapeHtml(tp.channel)} · ${this._escapeHtml(tp.source && tp.source !== 'Manual' ? tp.source : tp.direction)}`;
+    const headerTitle = this._escapeHtml(rawNote.startsWith('Status:') ? 'Outreach summary' : view.title);
+    const meta = [view.source, view.by ? `by ${view.by}` : ''].filter(Boolean).join(' · ');
 
     return `
       <div class="p-4 bg-white rounded-xl border border-slate-200 hover:border-teal-300 transition shadow-2xs">
@@ -2275,16 +2336,107 @@ const App = {
           <div class="flex items-center space-x-2">
             <span class="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
             <span class="font-bold text-teal-800 text-xs">${headerTitle}</span>
-            <span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${this._escapeHtml(tp.outcome || 'Logged')}</span>
+            ${view.badge ? `<span class="text-[10px] bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">${this._escapeHtml(view.badge)}</span>` : ''}
           </div>
           <span class="text-[10px] font-medium text-slate-400 shrink-0">${formattedTs}</span>
         </div>
+        ${meta ? `<div class="mt-0.5 pl-4 text-[10px] text-slate-400">${this._escapeHtml(meta)}</div>` : ''}
         ${bodyHtml}
       </div>
     `;
   },
 
-  // Home Dashboard (Outreach Focused Zoho Bigin Standard)
+
+  // The latest few activities on an Overview, with a way into the full Activity tab
+  recentActivityHtml(touches, n = 3) {
+    return `
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-xs font-bold text-slate-800">Latest activity</div>
+          ${touches.length > n ? `<button onclick="App.setRecordTab('outreach')" class="text-[11px] font-semibold text-teal-700 hover:underline">See all ${touches.length} &rarr;</button>` : ''}
+        </div>
+        <div class="space-y-2">
+          ${touches.slice(0, n).map(tp => this.renderTouchpointCardHtml(tp)).join('') || `<div class="py-5 text-center text-[11px] text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">Nothing logged yet. Use "+ Log activity" after each call, meeting or email.</div>`}
+        </div>
+      </div>`;
+  },
+
+  // How an activity reads on a card. Works from the stored fields only, so new channels, sources and
+  // outcomes added later still show sensibly: a known channel gets a plain title, anything else its own name.
+  _activityView(tp) {
+    const channel = String(tp.channel || '').trim();
+    const outcome = String(tp.outcome || '').trim();
+    const inbound = /^(inbound|received)$/i.test(String(tp.direction || ''));
+    let note = String(tp.note || tp.summary || '').trim();
+    let subject = '';
+    const sourceRaw = String(tp.source || '').trim();
+    let by = (sourceRaw.split('·')[1] || '').trim();
+
+    // "[Aritro] ..." at the start of a sheet note is the author
+    const author = note.match(/^\[([^\]\n]{2,40})\]\s*/);
+    if (author) { by = by || author[1].trim(); note = note.slice(author[0].length); }
+    // Sheet bookkeeping such as "Earlier (from Awaiting tab):" means nothing outside the sheet
+    note = note.replace(/^Earlier\s*\(from [^)]*\btab\)\s*:\s*/i, 'Earlier: ').replace(/\s*\(from [^)]*\btab\)/gi, '');
+    const tracker = outcome.match(/^Tracker\s*\(([^)]*)\)$/i);
+    if (tracker) by = by || tracker[1].trim();
+
+    const titles = { 'tracker update': 'Status update', 'team update': 'Team chat update', 'note': 'Note', 'outreach': 'Outreach' };
+    let title = titles[channel.toLowerCase()] || channel || 'Activity';
+    if (/^email$/i.test(channel)) {
+      // Emails are stored as "Sent Email: <subject> — <snippet>"
+      const em = note.match(/^(Sent|Inbound) Email:\s*([\s\S]*?)\s+—\s+([\s\S]*)$/);
+      if (em) {
+        subject = em[2].trim();
+        note = em[3].split(/\s_{5,}|\sOn \w{3}, .{5,60}? wrote:|\sFrom: [^<\n]{1,80}<[^>\s]+@/)[0].trim();
+      }
+      title = /follow-?up/i.test(outcome) ? 'Follow-up email' : ((inbound || (em && em[1] === 'Inbound')) ? 'Email received' : 'Email sent');
+    }
+    if (/^first contact$/i.test(outcome)) title = 'First outreach';
+
+    const key = x => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+    const repeats = new Set(['', 'logged', 'sent', 'replied', 'trackerupdate', 'note', 'teamchatupdate', 'firstcontact', 'followupsent', key(channel), key(title)]);
+    const badge = tracker || repeats.has(key(outcome)) ? '' : outcome;
+
+    let source = sourceRaw.split('·')[0].trim();
+    if (/^tracker$/i.test(source)) source = 'Outreach tracker';
+    if (/^manual$/i.test(source)) source = '';
+    if (!source && !subject && tp.user_id && !by) by = (this.getUser(tp.user_id) || {}).name || '';
+    if (/^(?:sheet|crm)$/i.test(by)) by = '';
+
+    // Drop a body that only repeats the title or badge ("Follow-up sent", "First outreach to the organisation")
+    const plain = key(note.replace(/\.$/, ''));
+    if (!plain || plain === key(outcome) || plain === key(title) || plain === 'firstoutreachtotheorganisation') note = '';
+    return { title, badge, source, by, note, subject };
+  },
+
+  _activityKind(tp) {
+    const ch = String(tp.channel || '').toLowerCase();
+    if (ch === 'email') return 'email';
+    if (['meeting', 'call', 'video call', 'phone'].includes(ch)) return 'meeting';
+    if (['tracker update', 'team update', 'note'].includes(ch)) return 'update';
+    return 'outreach';
+  },
+
+  _activityKinds(touches) {
+    const labels = { meeting: 'Calls & meetings', email: 'Emails', outreach: 'Outreach', update: 'Updates & notes' };
+    const counts = {};
+    touches.forEach(tp => { const k = this._activityKind(tp); counts[k] = (counts[k] || 0) + 1; });
+    return Object.keys(labels).filter(k => counts[k]).map(k => ({ key: k, label: labels[k], count: counts[k] }));
+  },
+
+  filterActivity(btn) {
+    const kind = btn.dataset.kind || '';
+    const list = document.getElementById('activity-log-list');
+    if (!list) return;
+    list.querySelectorAll('.activity-chip').forEach(b => {
+      const on = b === btn;
+      b.classList.toggle('bg-teal-700', on); b.classList.toggle('text-white', on);
+      b.classList.toggle('bg-slate-100', !on); b.classList.toggle('text-slate-700', !on);
+    });
+    list.querySelectorAll('[data-activity-kind]').forEach(el => el.classList.toggle('hidden', !!kind && el.dataset.activityKind !== kind));
+  },
+
+  // Home dashboard
   renderHome() {
     if (!this.currentUser) return;
     const isMember = this.currentUser.role === 'Member';
@@ -2697,7 +2849,7 @@ const App = {
             </div>
             <div class="flex items-center space-x-1.5">
               ${this.getOwnerAvatarHtml(owner, 'w-5 h-5 text-[9px]')}
-              <span class="text-[10px] text-slate-500" title="Account Lead: ${owner.name}">${owner.name}</span>
+              <span class="text-[10px] text-slate-500" title="Owner: ${owner.name}">${owner.name}</span>
               ${!isMember ? `
                 <button type="button" onclick="event.stopPropagation(); App.deleteCompany('${co.id}')" title="Delete Organization" class="text-slate-300 hover:text-rose-600 p-1 transition">
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -2861,21 +3013,6 @@ const App = {
     }
   },
 
-  // Bigin Reports State & Selector
-  biginReportPipeline: null,
-
-  async setBiginPipeline(pipeId) {
-    this.biginReportPipeline = pipeId;
-    this.renderReportPipelineToggles();
-    await this.renderReports();
-  },
-
-  renderReportPipelineToggles() {
-    const box = document.getElementById('bigin-pipe-toggles');
-    if (!box) return;
-    box.innerHTML = this.pipelines.map(p => `<button type="button" onclick="App.setBiginPipeline('${p.id}')" class="px-3 py-1 rounded-md transition ${p.id === this.biginReportPipeline ? 'font-semibold text-teal-800 bg-teal-50' : 'font-medium text-slate-600 hover:text-slate-900'}">${this._escapeHtml(p.name)}</button>`).join('');
-  },
-
   populatePipelineSelects() {
     const opts = this.pipelines.map(p => `<option value="${p.id}">${this._escapeHtml(p.name)}</option>`).join('');
     ['add-deal-pipeline', 'stage-modal-pipeline'].forEach(id => {
@@ -2895,7 +3032,7 @@ const App = {
     if (grp) grp.innerHTML = ((this.meta && this.meta.master_groups) || []).map(g => `<option value="${g.group}">${g.group}. ${this._escapeHtml(g.name)}</option>`).join('');
   },
 
-  // Reports (Zoho Bigin CRM Reports & Overview - Role-Scoped)
+  // Reports (role-scoped)
   // ---- Reports: date-aware analytics (GET /api/reports/analytics) ---------------------------
   _localIso(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3309,8 +3446,8 @@ const App = {
   },
 
   async renderReportAudit() {
-    const auditTbody = document.getElementById('bigin-audit-log-tbody');
-    const auditBadge = document.getElementById('bigin-audit-count-badge');
+    const auditTbody = document.getElementById('report-audit-log-tbody');
+    const auditBadge = document.getElementById('report-audit-count-badge');
     if (!auditTbody) return;
     const audits = await API.getAudits({ limit: 50 }).catch(() => []);
     if (auditBadge) auditBadge.textContent = `${audits.length} Events`;

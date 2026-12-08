@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sama CRM Launcher (FastAPI Backend + Dynamic Bigin Clone UI + Gemini 3.8 Flash)
+# Starts the Sama CRM locally (FastAPI backend serving the web app)
 
 set -e
 
@@ -8,9 +8,9 @@ cd "$DIR/backend"
 
 PORT=8080
 echo "=========================================================="
-echo "🚀 Starting Sama CRM with Gemini 3.8 Flash AI Copilot"
-echo "🌐 URL: http://localhost:$PORT"
-echo "📁 Database: $DIR/backend/crm.db"
+echo "Starting Sama CRM"
+echo "URL: http://localhost:$PORT"
+echo "Database: $DATABASE_URL if set, otherwise $DIR/backend/crm.db"
 echo "=========================================================="
 
 # Check if port is already running

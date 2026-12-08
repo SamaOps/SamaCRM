@@ -151,17 +151,28 @@ def delete_task(task_id: str, x_user_id: Optional[str] = Header(default=None)):
         return {"id": task_id, "status": "deleted"}
 
 @router.get("/touchpoints")
-def list_touchpoints(deal_id: Optional[str] = None, contact_id: Optional[str] = None):
+def list_touchpoints(deal_id: Optional[str] = None, contact_id: Optional[str] = None, company_id: Optional[str] = None):
+    """Activity for one record, contact or organisation. Without a filter it returns nothing, never the
+    whole activity table (an organisation used to show every email in the CRM)."""
+    if not (deal_id or contact_id or company_id):
+        return []
     with get_db() as conn:
-        q = "SELECT * FROM touchpoints WHERE 1=1"
+        q = "SELECT t.* FROM touchpoints t"
         params = []
+        if company_id:
+            # Everything on the organisation's records, plus anything logged against its contacts
+            q += """ LEFT JOIN deals d ON d.id = t.deal_id LEFT JOIN contacts c ON c.id = t.contact_id
+                     WHERE (d.company_id = ? OR c.company_id = ?)"""
+            params += [company_id, company_id]
+        else:
+            q += " WHERE 1=1"
         if deal_id:
-            q += " AND deal_id = ?"
+            q += " AND t.deal_id = ?"
             params.append(deal_id)
         if contact_id:
-            q += " AND contact_id = ?"
+            q += " AND t.contact_id = ?"
             params.append(contact_id)
-        q += " ORDER BY occurred_at DESC"
+        q += " ORDER BY t.occurred_at DESC"
         return conn.execute(q, params).fetchall()
 
 @router.post("/touchpoints")

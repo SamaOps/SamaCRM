@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Prebuilt, minified Tailwind (frontend/build/build.sh). Replaces the in-browser CDN compiler. -->
-  <link rel="stylesheet" href="/css/tailwind.css?v=8518a14847">
+  <link rel="stylesheet" href="/css/tailwind.css?v=5bf6872893">
   <link rel="stylesheet" href="/css/style.css?v=71a99e46c3">
   <!-- Inter loads without blocking the first paint; the system font shows until it arrives -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
   <!-- Google Sign-In SDK: tells the app the moment it is ready (or failed) instead of the app guessing -->
   <script src="https://accounts.google.com/gsi/client" async onload="window.__gsiLoaded=true;if(typeof App!=='undefined'&&App.onGsiLoad)App.onGsiLoad()" onerror="window.__gsiFailed=true;if(typeof App!=='undefined'&&App.onGsiError)App.onGsiError()"></script>
-  <script src="/js/api.js?v=6b4d6d4d9e" defer></script>
-  <script src="/js/app.js?v=c27e4f7059" defer></script>
+  <script src="/js/api.js?v=603af00d87" defer></script>
+  <script src="/js/app.js?v=2343582339" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-teal-500 selection:text-white">
   <div id="top-progress"></div>
@@ -675,7 +675,7 @@
         </section>
 
         <!-- REPORTS VIEW (SAMA OUTREACH HUB: ADVANCED TELEMETRY & ANALYTICS) -->
-        <!-- REPORTS VIEW (ZOHO BIGIN CRM ANALYTICS & REPORTS) -->
+        <!-- REPORTS VIEW -->
         <section id="view-reports" class="module-view hidden flex-1 overflow-y-auto bg-slate-50">
           <!-- Header + filters (sticky) -->
           <div class="sticky top-0 z-20 bg-slate-50 border-b border-slate-200 px-6 py-4 shadow-[0_1px_0_rgba(15,23,42,0.03)]">
@@ -823,7 +823,7 @@
                 <h2 class="font-bold text-sm text-slate-900">CRM Audit Log &amp; Change History</h2>
                 <p class="text-[11px] text-slate-400 mt-0.5">Real-time record of stage updates, documents shared, emails sent, and tasks completed with exact date &amp; time</p>
               </div>
-              <span id="bigin-audit-count-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Events</span>
+              <span id="report-audit-count-badge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">0 Events</span>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-xs">
@@ -836,7 +836,7 @@
                     <th class="py-2.5 px-3">Details</th>
                   </tr>
                 </thead>
-                <tbody id="bigin-audit-log-tbody" class="divide-y divide-slate-100"></tbody>
+                <tbody id="report-audit-log-tbody" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
@@ -869,12 +869,11 @@
         <div id="slideover-chevrons" class="flex items-center space-x-1 overflow-x-auto py-1"></div>
       </div>
       <div class="h-10 border-b border-slate-200 px-4 flex items-center space-x-5 shrink-0 text-xs font-semibold bg-slate-50 overflow-x-auto">
-        <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700 whitespace-nowrap">Overview &amp; Timeline</button>
-        <button onclick="App.setRecordTab('contributions')" id="btn-tab-contributions" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Contributions</button>
-        <button onclick="App.setRecordTab('emails')" id="btn-tab-emails" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Emails</button>
-        <button onclick="App.setRecordTab('documents')" id="btn-tab-documents" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Documents</button>
-        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Log activity</button>
-        <button onclick="App.setRecordTab('audits')" id="btn-tab-audits" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap">Audit Log</button>
+        <button onclick="App.setRecordTab('timeline')" id="btn-tab-timeline" class="h-full border-b-2 border-teal-600 text-teal-700 whitespace-nowrap" title="Key facts, next step and what they contribute">Overview</button>
+        <button onclick="App.setRecordTab('outreach')" id="btn-tab-outreach" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap" title="Every call, meeting, email, update and team comment">Activity</button>
+        <button onclick="App.setRecordTab('emails')" id="btn-tab-emails" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap" title="Email threads with this partner">Emails</button>
+        <button onclick="App.setRecordTab('contributions')" id="btn-tab-contributions" class="h-full border-b-2 border-transparent text-slate-500 whitespace-nowrap" title="What they gave, plus proposals, MoUs and letters">Contributions &amp; files</button>
+        <button onclick="App.setRecordTab('audits')" id="btn-tab-audits" class="h-full border-b-2 border-transparent text-slate-400 whitespace-nowrap ml-auto" title="Who changed what, and when">History</button>
       </div>
       <div id="slideover-tab-content" class="flex-1 overflow-y-auto p-5"></div>
     </div>
@@ -1041,7 +1040,7 @@
 
   <div id="modal-outreach" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-xs">
-      <h3 class="font-bold text-sm text-slate-900">Log call / meeting</h3>
+      <h3 class="font-bold text-sm text-slate-900">Log activity</h3>
       <p id="outreach-target" class="text-[11px] text-slate-500 mt-0.5 mb-3"></p>
       <div class="space-y-3">
         <div class="grid grid-cols-5 gap-1.5" id="outreach-channel-btns">
@@ -1594,7 +1593,7 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
         <div class="pt-2 flex items-center justify-between border-t border-slate-100">
           <span class="text-[11px] text-slate-500 flex items-center gap-1">
             <svg class="w-3.5 h-3.5 text-teal-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/></svg>
-            Powered by Gemini AI Entity Extraction
+            AI reads the update and fills in the record
           </span>
           <div class="flex items-center space-x-2">
             <button type="button" onclick="App.closeTrackerSyncModal()" class="px-3.5 py-2 border border-slate-200 text-slate-600 font-semibold rounded-xl text-xs hover:bg-slate-50 transition">Cancel</button>
@@ -1806,7 +1805,7 @@ e.g. 'Met with Navendu Rashmi from Myntra. They want to partner on a 50 laptop d
 
   <div id="toast-container" class="fixed bottom-5 left-5 z-50 space-y-2"></div>
 
-  <!-- MOBILE BOTTOM NAVIGATION (ZOHO BIGIN RESPONSIVE STANDARD) -->
+  <!-- MOBILE BOTTOM NAVIGATION -->
   <nav id="mobile-bottom-nav" class="hidden md:hidden fixed bottom-0 left-0 right-0 h-14 bg-white border-t border-slate-200 z-40 flex items-center justify-around px-2 text-[10px] text-slate-500 shadow-lg">
     <button onclick="App.navigate('home')" class="flex flex-col items-center justify-center space-y-1 w-12 py-1 text-slate-600 hover:text-teal-700">
       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
